@@ -12,6 +12,7 @@
 #include "hle_prof.h"
 #include "hle_3ds_gfx.h"
 #include "hle_3ds_profile.h"
+#include "hle_3ds_cpp.h"
 
 #if HLE_3DS_OLD_MODEL && !HLE_3DS_AUTO_MODEL
 /* Leave the rest of the launcher's memory allowance to malloc (including 32 MiB guest RAM).
@@ -189,6 +190,11 @@ int main(void)
 #endif
     hle_pz_init();
     hle_boot_init(entry);
+    if (!is_new) {
+        int cpp_ready = hle_3ds_cpp_init();
+        LOG("Circle Pad Pro: optional IR driver %s; physical input unverified\n", cpp_ready ? "ready" : "unavailable (modifier controls retained)");
+        if (cpp_ready) atexit(hle_3ds_cpp_exit);
+    }
     hle_plat_log_flush();
     hle_sched_run();
     LOG("scheduler returned\n");

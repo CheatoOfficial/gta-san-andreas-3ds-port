@@ -56,25 +56,42 @@ static uint8_t axis_byte(float value)
     return (uint8_t)(mapped < 0 ? 0 : mapped > 255 ? 255 : mapped);
 }
 
-void hle_3ds_pad_map_sticks(int16_t circle_x, int16_t circle_y, int16_t cstick_x, int16_t cstick_y,
-                            uint8_t sticks[4])
+static void map_sticks(int16_t circle_x, int16_t circle_y, int16_t cstick_x, int16_t cstick_y,
+                       float right_range, float right_gain, uint8_t sticks[4])
 {
     if (!sticks) return;
 
     float left_x = clamp_unit((float)circle_x / 156.0f);
     float left_y = clamp_unit(-(float)circle_y / 156.0f);
-    float right_x = clamp_unit((float)cstick_x / 140.0f);
-    float right_y = clamp_unit(-(float)cstick_y / 140.0f);
+    float right_x = clamp_unit((float)cstick_x / right_range);
+    float right_y = clamp_unit(-(float)cstick_y / right_range);
     apply_radial_deadzone(&left_x, &left_y, 0.14f);
     apply_radial_deadzone(&right_x, &right_y, 0.18f);
 
     /* The New 3DS C-stick has short travel; REGTA compensates after the deadzone. */
-    right_x = clamp_unit(right_x * 2.3f);
-    right_y = clamp_unit(right_y * 2.3f);
+    right_x = clamp_unit(right_x * right_gain);
+    right_y = clamp_unit(right_y * right_gain);
     sticks[0] = axis_byte(right_x);
     sticks[1] = axis_byte(right_y);
     sticks[2] = axis_byte(left_x);
     sticks[3] = axis_byte(left_y);
+}
+
+void hle_3ds_pad_map_sticks(int16_t circle_x, int16_t circle_y, int16_t cstick_x, int16_t cstick_y,
+                           uint8_t sticks[4])
+{
+    map_sticks(circle_x, circle_y, cstick_x, cstick_y, 140.0f, 2.3f, sticks);
+}
+
+uint16_t hle_3ds_pad_map_cpp(uint32_t keys, int16_t circle_x, int16_t circle_y,
+                            int16_t cpp_x, int16_t cpp_y, uint8_t sticks[4])
+{
+    uint16_t buttons = hle_3ds_pad_map_old(keys, circle_x, circle_y, sticks);
+    /* Keep SELECT shoulder/click chords; the D-pad becomes a digital PS2 D-pad.
+       The full-travel CPP stick does not use the New 3DS nub's 2.3x gain. */
+    buttons |= hle_3ds_pad_map_buttons(keys & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_ZL | KEY_ZR));
+    map_sticks(circle_x, circle_y, cpp_x, cpp_y, 156.0f, 1.0f, sticks);
+    return buttons;
 }
 
 uint16_t hle_3ds_pad_map_old(uint32_t keys, int16_t circle_x, int16_t circle_y, uint8_t sticks[4])

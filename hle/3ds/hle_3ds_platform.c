@@ -13,6 +13,7 @@
 #include "hle_plat.h"
 #include "hle_memcard.h"
 #include "hle_3ds_padmap.h"
+#include "hle_3ds_cpp.h"
 #include "hle_3ds_profile.h"
 
 int hle_3ds_gfx_bottom_owned(void);      /* hle_3ds_gfx.c: the dual-screen HUD owns the bottom screen */
@@ -185,10 +186,16 @@ int hle_plat_shot(const char *tag, char *why, unsigned why_size)
 uint16_t hle_plat_pad_read(uint8_t sticks[4])
 {
     hidScanInput();
-    const u32 keys = hidKeysHeld();
+    u32 keys = hidKeysHeld();
     circlePosition circle = {0, 0}, cstick = {0, 0};
     hidCircleRead(&circle);
-    if (!hle_3ds_extra_controls) return hle_3ds_pad_map_old(keys, circle.dx, circle.dy, sticks);
+    if (!hle_3ds_extra_controls) {
+        uint32_t cpp_keys;
+        int16_t cpp_x, cpp_y;
+        if (hle_3ds_cpp_read(&cpp_keys, &cpp_x, &cpp_y))
+            return hle_3ds_pad_map_cpp(keys | cpp_keys, circle.dx, circle.dy, cpp_x, cpp_y, sticks);
+        return hle_3ds_pad_map_old(keys, circle.dx, circle.dy, sticks);
+    }
     irrstCstickRead(&cstick);
     hle_3ds_pad_map_sticks(circle.dx, circle.dy, cstick.dx, cstick.dy, sticks);
     return hle_3ds_pad_map_buttons(keys);

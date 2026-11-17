@@ -58,6 +58,15 @@ int main(void)
     assert(hle_3ds_pad_map_old(0, 0, 0, sticks) == 0);
     assert(sticks[0] == 128 && sticks[1] == 128 && sticks[2] == 128 && sticks[3] == 128);
 
-    puts("3DS HID mapping: buttons, active PS2 positions, stick order, Y direction, deadzones and neutral passed");
+    assert(hle_3ds_pad_map_cpp(KEY_ZL | KEY_ZR | KEY_R | KEY_DUP, 0, 0, 0, 156, sticks) ==
+           ((1u << 8) | (1u << 9) | (1u << 11) | (1u << 4)));
+    assert(sticks[0] == 128 && sticks[1] == 0);
+    hle_3ds_pad_map_cpp(0, 156, 0, 78, 0, sticks);
+    assert(sticks[0] > 160 && sticks[0] < 210 && sticks[2] == 255); /* no nub gain */
+    assert(hle_3ds_pad_map_cpp(KEY_SELECT | KEY_A, 0, 0, 0, 0, sticks) == (1u << 1));
+    assert(hle_3ds_pad_map_cpp(KEY_SELECT | KEY_R, 0, 0, 0, 0, sticks) == (1u << 9));
+    assert(hle_3ds_pad_map_cpp(0, 0, 0, 0, 0, sticks) == 0);
+    assert(sticks[0] == 128 && sticks[1] == 128);
+    puts("3DS HID mapping: native, Old fallback and CPP axes/buttons/chords passed");
     return 0;
 }
