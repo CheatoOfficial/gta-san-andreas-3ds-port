@@ -1,0 +1,18 @@
+.fvec projection[4]
+.out outpos position
+.out outclr color
+.out uv0 texcoord0
+.out uv1 texcoord1
+.alias pos v0
+.alias colour v1
+.alias uv v2
+.proc main
+ dp4 outpos.x, projection[0], pos
+ dp4 outpos.y, projection[1], pos
+ dp4 outpos.z, projection[2], pos
+ dp4 outpos.w, projection[3], pos
+ mov outclr, colour
+ mov uv0, uv
+ mov uv1, uv
+ end
+.end
