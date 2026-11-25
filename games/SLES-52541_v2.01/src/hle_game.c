@@ -115,6 +115,58 @@ static void vcallms_hle(R5900Ctx *c, uint32_t pc, uint32_t addr)
 void hle_pack_vcallms(R5900Ctx *c, uint32_t pc, uint32_t addr) __attribute__((alias("vcallms_hle")));
 #endif
 
+/* ------------------------------------------------------------------ VU0 macro-mode matrix x vector (0x110310)
+   out[0..2] = M * (x, y, z, 1), also returned in f0/f1. Called ~850 times per main-loop iteration by the camera and
+   visibility code (0.89 ms per iteration in the profile). The translated original spends most of its time shuffling
+   the register file and round-tripping the result through its own stack frame, so this does the same arithmetic with
+   the same vu0_fmac1 calls (operands, clamp/fast flags and order unchanged) and the same side effects: vf1 = the
+   vector's four lanes (its w lane is the lw sign extension), vf2..vf5 = the matrix rows, vf6 and acc lanes 0..2 =
+   the running sum, fpr0 = z, fpr1 = y, fpr2 untouched, v1 = the frame base, sp unchanged, and the same three words
+   spilled into the function's own 16-byte frame. Differential test against the translated function: 2,000,000
+   random cases (NaN / Inf / denormals, unaligned and overlapping pointers, random VU0 and register state) compare
+   the whole context and RAM: identical. */
+HLE_FN(vu0_matvec)
+{
+    const R5900Mem m = {c->ram, c->ram_mask};
+    const uint32_t out = ARG(0), mat = ARG(1), vec = ARG(2);
+    const uint32_t sp = (uint32_t)c->r[29].w[0];
+    /* inputs first: a1 / a2 may overlap the output, and the guest loads everything into VU0 before storing */
+    const uint64_t vyx = rmb_uld(m, vec, 0);
+    const uint32_t vz = rmb_lw(m, vec, 8);
+    const uint32_t x = (uint32_t)vyx, y = (uint32_t)(vyx >> 32), z = vz;
+    const uint32_t vw = (vz & 0x80000000u) ? 0xFFFFFFFFu : 0u;
+    R5900Reg128 r0, r1, r2, r3;
+    rmb_lq(m, mat, 0, &r0);
+    rmb_lq(m, mat, 16, &r1);
+    rmb_lq(m, mat, 32, &r2);
+    rmb_lq(m, mat, 48, &r3);
+    c->vu0.vf[1].w[0] = x; c->vu0.vf[1].w[1] = y; c->vu0.vf[1].w[2] = z; c->vu0.vf[1].w[3] = vw;
+    c->vu0.vf[2] = r0; c->vu0.vf[3] = r1; c->vu0.vf[4] = r2; c->vu0.vf[5] = r3;
+    uint32_t a0 = vu0_fmac1(VU0_MUL, 0u, r0.w[0], x, 0, 1);
+    uint32_t a1 = vu0_fmac1(VU0_MUL, 0u, r0.w[1], x, 0, 1);
+    uint32_t a2 = vu0_fmac1(VU0_MUL, 0u, r0.w[2], x, 0, 1);
+    a0 = vu0_fmac1(VU0_MADD, a0, r1.w[0], y, 4, 1);
+    a1 = vu0_fmac1(VU0_MADD, a1, r1.w[1], y, 4, 1);
+    a2 = vu0_fmac1(VU0_MADD, a2, r1.w[2], y, 4, 1);
+    a0 = vu0_fmac1(VU0_MADD, a0, r2.w[0], z, 4, 1);
+    a1 = vu0_fmac1(VU0_MADD, a1, r2.w[1], z, 4, 1);
+    a2 = vu0_fmac1(VU0_MADD, a2, r2.w[2], z, 4, 1);
+    const uint32_t o0 = vu0_fmac1(VU0_MADD, a0, r3.w[0], 0x3F800000u, 6, 1);
+    const uint32_t o1 = vu0_fmac1(VU0_MADD, a1, r3.w[1], 0x3F800000u, 6, 1);
+    const uint32_t o2 = vu0_fmac1(VU0_MADD, a2, r3.w[2], 0x3F800000u, 6, 1);
+    c->vu0.vf[6].w[0] = o0; c->vu0.vf[6].w[1] = o1; c->vu0.vf[6].w[2] = o2;
+    c->vu0.acc.w[0] = a0; c->vu0.acc.w[1] = a1; c->vu0.acc.w[2] = a2;
+    rmb_sw(m, sp - 16u, 0, o0);
+    rmb_sw(m, sp - 16u, 4, o1);
+    rmb_sw(m, sp - 16u, 8, o2);
+    rmb_sw(m, out, 0, o0);
+    rmb_sw(m, out, 4, o1);
+    rmb_sw(m, out, 8, o2);
+    c->fpr[0].u = o2;
+    c->fpr[1].u = o1;
+    c->r[3].d[0] = SX32(sp - 16u);
+}
+
 /* ------------------------------------------------------------------ debug self-test (host --selftest): translated
    library functions in isolation, run once at the entry of game_init_data (libc and the heap are initialised by
    then) on a saved copy of the guest context, with a scratch area below the current guest stack: MSL sscanf with %f

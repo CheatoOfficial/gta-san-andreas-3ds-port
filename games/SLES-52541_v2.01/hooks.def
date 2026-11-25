@@ -35,6 +35,10 @@ HOOK(0053c930, _sceIDC)
 HOOK(0054ebb0, memcpy)
 HOOK(0054ed68, memset)
 
+/* ---- speed: VU0 macro-mode matrix x vector (hle_game.c). ~850 calls per main-loop iteration from the camera /
+   visibility code; the translated original spends most of its time shuffling the register file. */
+HOOK(00110310, vu0_matvec)
+
 /* ---- SIF / IOP control */
 HOOK(0053f560, sceSifInitRpc)
 HOOK(0053ee00, sceSifInitCmd)

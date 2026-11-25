@@ -22,6 +22,30 @@ per mesh, `hle.vu0` 1.32, `hot_2713b0` 1.23, `hot_324...`/VU0 matvec 0.89) and t
 is a developer module that is not in this checkout and measured 7% slower on the PSP. Thumb is not viable (ARM1176
 has no Thumb-2).
 
+### Retained: native VU0 helpers (b164)
+
+The two VU0 macro-mode helpers the camera and visibility code call most are now native HLE replacements in
+`games/SLES-52541_v2.01/src/hle_game.c`, bound by `hooks.def`:
+
+| Hook | What it is | Result |
+|---|---|---|
+| `HOOK(00110310, vu0_matvec)` | 3x4 matrix x vector, ~850 calls per main-loop iteration | **Retained: 52.644 → 52.130 ms/present (0.512) and 0.508 in the repeat**, captures and workload identical, no sampled render errors |
+| `HOOK(00110390, vu0_normalize)` | vector normalize with the software rsqrt, 447 call sites | **Rejected: 0.016 ms** (below the 0.05 threshold), captures identical; restored. Static call sites overstate its runtime frequency |
+
+Both were verified with a differential test that runs the extracted translated function and the native version on
+identical context copies and RAM, over 2,000,000 / 3,000,000 randomized cases (NaN, Inf, denormals, +-0, unaligned
+and overlapping pointers, random VU0 and register state), comparing every register, the VU0 state, FCR31, the COP1
+accumulator and every byte of RAM: 0 mismatches. The HLE reproduces the guest's side effects exactly, including the
+matrix-vector helper's odd `$f0 = z, $f1 = y` return and the three words it spills into its own dead stack frame.
+The profiling build from the retained source reproduces the same 3dsx hash after a rebuild, so source and binary
+correspond.
+
+One tooling slip is recorded rather than hidden: the first repeat attempt of b164 named a non-existent control build
+(`b161-profile`; the control binary is `b159-profile`), so the route failed to load. The evidence from that attempt
+was discarded, the source was restored, the hook re-applied, the binary rebuilt byte-identically (3dsx
+`3e62ebb5f7aac0ecb7480279cf65921e7b5bd47b5491e35b8848a626f25fca8a`), and only then were the repeat pair and the
+decision recorded (`3ds-work/b164-decision.json`, `b164-gate.json`, `b164-repeat-gate.json`).
+
 ## Previous continuation (2026-11-19)
 
 b153 is the latest privately staged New 3DS Legacy/96 MiB test release. Its four CIAs passed source/read-back

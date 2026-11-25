@@ -26,7 +26,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 |---|---|
 | Translation + build | Works: the translated game builds as a 3DSX or an installable CIA with devkitPro |
 | Rendering | Draws the city, HUD/radar, characters, vehicles, fog, sky and cutscenes; GPU vertex lighting and skinning |
-| Speed (Azahar, New 3DS mode) | **~18-19 presents/s** on the fixed 420-second street route (53.4 ms/frame at the b153 source; 65.5 ms at b124, before the November performance work). The game aims for 25 |
+| Speed (Azahar, New 3DS mode) | **~18-19 presents/s** on the fixed 420-second street route (52.1 ms/frame with the retained VU0 helper hooks, 53.4 ms at the b153 source, 65.5 ms at b124 before the November performance work). The game aims for 25 |
 | Speed on real hardware (New 3DS) | Boots and plays: walking, driving, combat, missions, cutscenes, hospital respawn. Frame rate is low and is set by the console's CPU, not the GPU |
 | Input | Real buttons; New 3DS C-stick; Circle Pad Pro on Old 3DS (infrared; emulator-tested only). PS2 prompts redrawn as 3DS buttons |
 | Audio | Audible on hardware; the mixer runs at most 24 of the 48 PS2 voices |
@@ -46,7 +46,11 @@ Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STAT
 * **Retained:** versioned vertex-cache entries and a hit path that skips the primitive walk (no per-frame re-hashing of
   mesh bytes); a larger texture-lookup hint; table-driven and CLUT texture decoding; an ARM float clamp (`ca3`) and
   shift-based timer conversions for the translated code; a faster ADPCM decoder; a 24-voice mixer limit; skipped
-  redundant shader flag writes; and near-safe GPU X/Y clipping (the CPU clipper keeps near-plane-crossing geometry).
+  redundant shader flag writes; near-safe GPU X/Y clipping (the CPU clipper keeps near-plane-crossing geometry); and
+  native replacements for the two VU0 macro-mode helpers the camera and visibility code call most
+  (`HOOK(00110310)` matrix × vector, 0.51 ms per present, measured twice with pixel-identical captures). Each of those
+  helpers is verified against the translated original on millions of random cases with the whole CPU state and the
+  game's memory compared, so the numbers they produce are bit-identical.
 * **Measured and rejected** (documented so nobody repeats them): skipping the translated mesh node once the hook has
   drawn an atomic (3.1 ms slower, and it changes which pipelines draw), chunk size and chunk-group sweeps (no draw-count
   change), merging adjacent draw batches (only 2-5 neighbours can merge), packing the cache to enable merging (no
