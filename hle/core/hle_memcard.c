@@ -108,12 +108,27 @@ static int mc_cwd;                       /* current directory (sceMcChdir), port
 static int mc_cmd, mc_result;            /* registered command and its result (sceMcSync) */
 
 typedef struct {
-    int used, node, rd, wr, dir, staged;
+    int used, node, rd, wr, dir, staged, failed;
     uint32_t pos;
     uint64_t bytes;                      /* read / written through this handle (log) */
     unsigned calls;
 } McHandle;
 static McHandle fh[MC_MAX_FD];
+
+/* A cached file can be closed by an interleaved card operation. Keep the error
+   on every pending writer so a later Close cannot promote incomplete data. */
+static void mc_fail_writers(void)
+{
+    for (int i = 0; i < MC_MAX_FD; ++i)
+        if (fh[i].used && fh[i].staged) fh[i].failed = 1;
+}
+static int mc_release(void)
+{
+    int e = hle_plat_mc_release();
+    if (e < 0) mc_fail_writers();
+    return e;
+}
+
 
 /* GetDir cursor */
 static int gd_dir = -1, gd_pos;
@@ -433,15 +448,14 @@ static int copy_file(const char *from, const char *to, uint32_t size)
         if (hle_plat_mc_write(to, off, copybuf, n, off == 0) != (int64_t)n) return -1;
         off += n;
     }
-    hle_plat_mc_release();
-    return 0;
+    return mc_release();
 }
 
 static int stage_begin(int node, int copy)
 {
     char tmp[400], orig[400];
     host_path(node, MC_TMP_SUFFIX, tmp, sizeof tmp);
-    hle_plat_mc_release();
+    mc_release();
     if (hle_plat_mc_exists(tmp)) hle_plat_mc_remove(tmp);
     if (!copy || !nodes[node].size) return hle_plat_mc_write(tmp, 0, NULL, 0, 1) < 0 ? -1 : 0;
     host_path(node, NULL, orig, sizeof orig);
@@ -454,7 +468,9 @@ static int stage_commit(int node)
     host_path(node, MC_TMP_SUFFIX, tmp, sizeof tmp);
     host_path(node, MC_NEW_SUFFIX, fin, sizeof fin);
     host_path(node, NULL, orig, sizeof orig);
-    hle_plat_mc_release();                                 /* close: the FAT entry gets its size now */
+    /* fclose may be the first point buffered writes report SD-full or I/O failure.
+       Leave both the old save and incomplete temporary file untouched on failure. */
+    if (mc_release() < 0) return -1;
     if (hle_plat_mc_exists(fin)) hle_plat_mc_remove(fin);
     int e = hle_plat_mc_rename(tmp, fin);
     if (e >= 0) {
@@ -599,7 +615,7 @@ static void mc_open(R5900Ctx *c, int port, const char *name, int flags, int cmd)
                     if (n->is_dir) {
                         char hp[400];
                         host_path(k, NULL, hp, sizeof hp);
-                        hle_plat_mc_release();
+                        mc_release();
                         int e = hle_plat_mc_mkdir(hp);
                         LOG("memcard: mkdir %s (%s)\n", ps2_path(k), e < 0 ? "FAILED on the memory stick" : "ok");
                         r = MC_OK;
@@ -675,13 +691,15 @@ HLE_SCE(sceMcClose)                                                 /* sceMcClos
         now(&n->mtime);
         if (n->parent >= 0) nodes[n->parent].mtime = n->mtime;
         double t0 = hle_host_seconds();
-        int e = stage_commit(h->node);
+        int e;
+        if (h->failed) { mc_release(); e = -1; }
+        else e = stage_commit(h->node);
         LOG("memcard: saved %s (%u bytes, %u writes) %s, %.0f ms\n", ps2_path(h->node), n->size, h->calls,
             e ? "FAILED" : "ok", (hle_host_seconds() - t0) * 1000.0);
         if (e) r = MC_FULL;
         if (n->size > 65536) ram_dump("save");
     } else if (!h->dir) {
-        hle_plat_mc_release();
+        mc_release();
         if (h->calls) LOG("memcard: loaded %s (%llu of %u bytes, %u reads)\n", ps2_path(h->node),
                           (unsigned long long)h->bytes, n->size, h->calls);
         if (h->bytes == n->size && n->size > 65536) ram_dump("load");
@@ -724,7 +742,7 @@ HLE_SCE(sceMcRead)                                                 /* sceMcRead(
         char hp[400];
         host_path(h->node, h->staged ? MC_TMP_SUFFIX : NULL, hp, sizeof hp);
         int64_t got = hle_plat_mc_read(hp, h->pos, gptr(buf, want), want);
-        if (got < 0) { LOG("memcard: read error on %s\n", ps2_path(h->node)); r = MC_DENIED; h->used = 0; }
+        if (got < 0) { mc_fail_writers(); LOG("memcard: read error on %s\n", ps2_path(h->node)); r = MC_DENIED; h->used = 0; }
         else { r = (int)got; h->pos += (uint32_t)got; h->bytes += (uint64_t)got; }
     }
     h->calls++;
@@ -752,7 +770,7 @@ HLE_SCE(sceMcWrite)                                                 /* sceMcWrit
         char hp[400];
         host_path(h->node, MC_TMP_SUFFIX, hp, sizeof hp);
         int64_t w = hle_plat_mc_write(hp, h->pos, gptr(buf, (uint32_t)size), (uint32_t)size, 0);
-        if (w != size) { LOG("memcard: write error on %s (%lld)\n", ps2_path(h->node), (long long)w); r = MC_FULL; }
+        if (w != size) { mc_fail_writers(); LOG("memcard: write error on %s (%lld)\n", ps2_path(h->node), (long long)w); r = MC_FULL; }
         else { r = size; h->pos = end; n->size = newsize; h->bytes += (uint64_t)size; }
     }
     h->calls++;
@@ -894,7 +912,7 @@ HLE_SCE(sceMcSetFileInfo)                                    /* sceMcSetFileInfo
                 host_path(nd, NULL, from, sizeof from);
                 snprintf(n->name, sizeof n->name, "%s", nn);
                 host_path(nd, NULL, to, sizeof to);
-                hle_plat_mc_release();
+                mc_release();
                 int e = hle_plat_mc_rename(from, to);
                 LOG("memcard: rename %s -> %s (%d)\n", from, to, e);
             }
@@ -908,7 +926,7 @@ static void delete_from_stick(int nd)
 {
     char hp[400];
     host_path(nd, NULL, hp, sizeof hp);
-    hle_plat_mc_release();
+    mc_release();
     int e = nodes[nd].is_dir ? hle_plat_mc_rmdir(hp) : hle_plat_mc_remove(hp);
     if (e < 0) LOG("memcard: could not delete %s from the memory stick (%d)\n", hp, e);
 }
@@ -942,7 +960,7 @@ HLE_SCE(sceMcDelete)                                                 /* sceMcDel
 
 static void wipe_card(void)
 {
-    hle_plat_mc_release();
+    mc_release();
     for (int pass = 0; pass < 16; pass++) {                   /* leaves first */
         int left = 0;
         for (int i = n_nodes - 1; i > 0; i--) {
@@ -988,7 +1006,7 @@ HLE_SCE(sceMcUnformat)                                                 /* sceMcU
     char mark[400];
     snprintf(mark, sizeof mark, "%s%s", mc_root, MC_UNFORMATTED_MARK);
     hle_plat_mc_write(mark, 0, NULL, 0, 1);
-    hle_plat_mc_release();
+    mc_release();
     mc_formatted = 0;
     LOG("memcard: unformatted\n");
     mc_end(c, MCF_UNFORMAT, MC_OK, 0);
@@ -1028,7 +1046,7 @@ HLE_SCE(sceMcRename)                                                 /* sceMcRen
         host_path(nd, NULL, from, sizeof from);
         snprintf(nodes[nd].name, sizeof nodes[nd].name, "%s", nn);
         host_path(nd, NULL, to, sizeof to);
-        hle_plat_mc_release();
+        mc_release();
         int e = hle_plat_mc_rename(from, to);
         LOG("memcard: rename %s -> %s (%d)\n", from, to, e);
     }

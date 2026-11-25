@@ -40,7 +40,8 @@ int hle_plat_mc_rename(const char *from, const char *to); /* the target must not
    size are on the stick (FAT commits a file's size only on close). create = 1: the file is created / truncated. */
 int64_t hle_plat_mc_read(const char *path, uint32_t off, void *dst, uint32_t n);
 int64_t hle_plat_mc_write(const char *path, uint32_t off, const void *src, uint32_t n, int create);
-void hle_plat_mc_release(void);
+/* Close/flush cached data: 0 success, negative on failure. Check before promoting a staged save. */
+int hle_plat_mc_release(void);
 /* host after a write: sets the file's modification time (keeps a later listing deterministic); PSP: no-op */
 void hle_plat_mc_set_mtime(const char *path, const HleMcTime *t);
 

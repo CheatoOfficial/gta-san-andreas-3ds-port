@@ -2,6 +2,9 @@
  * "SPU Voice Flags") as an IOP sound driver uses it; PCSX2 (pcsx2/SPU2, GPL) was read as a behavioural reference only -
  * no code is taken from it. */
 #include "spu2_lite.h"
+#if defined(__arm__) && defined(__ARM_FEATURE_SIMD32)
+#include <arm_acle.h>
+#endif
 
 #define RAM_MASK (SPU2_RAM_SIZE - 1u)
 #define PARK 0x5000u
@@ -20,7 +23,7 @@ static int32_t clamp16(int32_t x) { return clampi(x, -32768, 32767); }
  * prediction from the two previous outputs ((old * f0 + older * f1 + 32) >> 6), clamped to 16 bits. */
 static const int16_t ADPCM_FILTER[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
 
-void spu2_adpcm_block(const uint8_t *src, int16_t *dst, int32_t *h1p, int32_t *h2p)
+static void spu2_adpcm_scalar(const uint8_t *src, int16_t *dst, int32_t *h1p, int32_t *h2p)
 {
     unsigned shift = src[0] & 15u, filter = src[0] >> 4;
     if (shift > 12) shift = 9;
@@ -37,6 +40,58 @@ void spu2_adpcm_block(const uint8_t *src, int16_t *dst, int32_t *h1p, int32_t *h
     }
     *h1p = old;
     *h2p = older;
+}
+
+/* Two samples share one source byte. Keep the scalar path for overlapping
+ * input/output and non-s16 initial histories, preserving the public decoder's
+ * original behavior outside the normal voice-buffer case. */
+void spu2_adpcm_block(const uint8_t *src, int16_t *dst, int32_t *h1p, int32_t *h2p)
+{
+    const uintptr_t sa = (uintptr_t)src, da = (uintptr_t)dst;
+    const int overlap = sa <= da ? da - sa < 16u : sa - da < 28u * sizeof(*dst);
+    if (overlap || *h1p != (int16_t)*h1p || *h2p != (int16_t)*h2p) {
+        spu2_adpcm_scalar(src, dst, h1p, h2p);
+        return;
+    }
+    unsigned shift = src[0] & 15u, filter = src[0] >> 4;
+    if (shift > 12) shift = 9;
+    if (filter > 4) filter = 0;
+#if defined(__arm__) && defined(__ARM_FEATURE_SIMD32)
+    const uint32_t f = (uint16_t)ADPCM_FILTER[filter][0] |
+                      ((uint32_t)(uint16_t)ADPCM_FILTER[filter][1] << 16);
+    uint32_t h = (uint16_t)*h1p | ((uint32_t)(uint16_t)*h2p << 16);
+    for (unsigned n = 0; n < 14; ++n) {
+        const unsigned byte = src[2 + n];
+        int32_t a = (int32_t)(int16_t)(uint16_t)(byte << 12) >> shift;
+        int32_t b = (int32_t)(int16_t)(uint16_t)((byte & 0xF0u) << 8) >> shift;
+        /* Histories and coefficients are signed 16-bit lanes; their sum is
+           well within int32_t. SSAT is exactly clamp16, including endpoints. */
+        a = __ssat(a + (__smlad((int32_t)h, (int32_t)f, 32) >> 6), 16);
+        dst[2 * n] = (int16_t)a;
+        h = (h << 16) | (uint16_t)a;
+        b = __ssat(b + (__smlad((int32_t)h, (int32_t)f, 32) >> 6), 16);
+        dst[2 * n + 1] = (int16_t)b;
+        h = (h << 16) | (uint16_t)b;
+    }
+    *h1p = (int16_t)h;
+    *h2p = (int16_t)(h >> 16);
+#else
+    const int32_t f0 = ADPCM_FILTER[filter][0], f1 = ADPCM_FILTER[filter][1];
+    int32_t old = *h1p, older = *h2p;
+    for (unsigned n = 0; n < 14; ++n) {
+        const unsigned byte = src[2 + n];
+        int32_t a = (int32_t)(int16_t)(uint16_t)(byte << 12) >> shift;
+        int32_t b = (int32_t)(int16_t)(uint16_t)((byte & 0xF0u) << 8) >> shift;
+        a = clamp16(a + ((old * f0 + older * f1 + 32) >> 6));
+        b = clamp16(b + ((a * f0 + old * f1 + 32) >> 6));
+        dst[2 * n] = (int16_t)a;
+        dst[2 * n + 1] = (int16_t)b;
+        older = a;
+        old = b;
+    }
+    *h1p = old;
+    *h2p = older;
+#endif
 }
 
 /* ------------------------------------------------------------------ envelope (ADSR) */
@@ -397,6 +452,13 @@ static uint32_t fast_env_cinc(const Spu2Voice *v)
 static void env_counter_advance(Spu2Voice *v, uint32_t cinc, uint32_t n)
 {
     uint32_t c = v->env_counter;                                 /* always < 0x8000 between ticks */
+    if (cinc && !(cinc & (cinc - 1))) {                          /* fast_env_cinc's steps: powers of two <= 0x8000 */
+        const unsigned s = (unsigned)__builtin_ctz(cinc);        /* (no divide instruction on the ARM11) */
+        uint32_t k = (0x8000u - c + cinc - 1) >> s;
+        if (n < k) { v->env_counter = c + n * cinc; return; }
+        v->env_counter = ((n - k) & ((0x8000u >> s) - 1u)) * cinc;   /* period 0x8000 / cinc, a power of two */
+        return;
+    }
     uint32_t k = (0x8000u - c + cinc - 1) / cinc;                /* ticks until the first reset */
     if (n < k) { v->env_counter = c + n * cinc; return; }
     uint32_t period = (0x8000u + cinc - 1) / cinc;

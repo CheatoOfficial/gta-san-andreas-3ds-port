@@ -448,6 +448,7 @@ static int lit_convert(Ent *e, uint32_t cap, int strip, int kind, const int8_t *
     e->stride = (uint8_t)maxb;
     e->pscale = 1.0f / oscale;
     for (int i = 0; i < 3; i++) { e->bmin[i] = bmin[i]; e->bmax[i] = bmax[i]; }
+    e->gen = w3d_ent_gen_next();          /* a lit block is written only here (always a fresh block) */
     w3d_plat_flush(blk, bytes);
     w3d_stat_conv(bytes);
     sl_conv++;
@@ -1427,7 +1428,13 @@ static void lit_mesh(const LRec *rec, const LMesh *lm, uint32_t i, W3dState *stp
             mv.ubase = e->ubase;
             mv.vbase = e->vbase;
             mv.vtype = mv.sub[0] & 0xFFFFFFu;
+#ifdef HLE_3DS
+            w3d_citro3d_content_version = e->gen;
+#endif
             w3d_be_mesh(&mv, NULL);
+#ifdef HLE_3DS
+            w3d_citro3d_content_version = 0;
+#endif
             lt_draw += LT_NOW() - tg2;
             sl_groups++;
             sl_tris += gt[g].ntris;

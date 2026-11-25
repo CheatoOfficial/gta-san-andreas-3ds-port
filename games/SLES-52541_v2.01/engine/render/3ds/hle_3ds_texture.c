@@ -57,6 +57,12 @@ volatile unsigned hle_3ds_stage;             /* the hang watchdog's stage (hle_3
 static uint64_t decode_ticks;                 /* tc_convert + C3D_TexInit + decode_to_texture, summed (pressure log) */
 static unsigned fail_bad_pointer, fail_bad_packet, fail_oversize;
 static unsigned fail_pinned_cache, fail_no_slot, fail_tex_init, fail_convert;
+/* A hint only: validate the slot and key on every use, since eviction and
+   deferred invalidation may leave an index pointing at an unrelated slot.
+   Sized well above the slot count: with ~240 live rasters in 256 direct-mapped hints most rasters shared one, and
+   each miss scans every slot (~550 lookups per frame between prepare and the present). */
+#define TEX_HINT_SLOTS 4096u
+static uint16_t texture_hints[TEX_HINT_SLOTS];
 static unsigned scaled_count, invalidated_count;
 
 int hle_3ds_texture_init(void)
@@ -143,11 +149,13 @@ static void psp_5551(uint16_t value, uint8_t out[4])
     out[3] = (value & 0x8000u) ? 255u : 0u;
 }
 
-static int psp_texel_rgba(const RasterInfo *raster, const uint8_t *buffer, uint32_t x, uint32_t y, uint8_t out[4])
+/* row_bytes = level->bytes / level->rows, checked and divided once by the caller (the ARM11 has no divide
+   instruction: two library divisions per texel were most of a texture's decode) */
+static int psp_texel_rgba(const RasterInfo *raster, const uint8_t *buffer, uint32_t row_bytes, uint32_t x, uint32_t y,
+                          uint8_t out[4])
 {
     const TcPspLevel *level = &raster->plan.level[0];
-    if (x >= level->width || y >= level->height || !level->rows || level->bytes % level->rows) return 0;
-    const uint32_t row_bytes = level->bytes / level->rows;
+    if (x >= level->width || y >= level->height) return 0;
     const uint8_t *row = buffer + level->offset + (size_t)y * row_bytes;
     switch (raster->plan.psm) {
     case TC_GU_T8: {
@@ -219,12 +227,62 @@ static int decode_to_texture(RasterInfo *raster, C3D_Tex *texture, int *alpha_cl
     uint8_t *destination = (uint8_t *)C3D_Tex2DGetImagePtr(texture, 0, NULL);
     if (!destination) return TC_ERR_ARG;
     const TcPspLevel *level = &raster->plan.level[0];
+    if (texture->width && texture->height && (!level->rows || level->bytes % level->rows)) return TC_ERR_FORMAT;
+    const uint32_t row_bytes = level->rows ? level->bytes / level->rows : 0u;
+    /* hle_3ds_texture_texel_index per texel, with the tile row and the Morton bits of dy hoisted out of the x loop
+       (the bits of x / dy from 8-entry tables): the same index; the profile's compact flag and the format too */
+    static const uint8_t morton_x[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+    const int compact = HLE_3DS_COMPACT;
+    const GPU_TEXCOLOR format = texture->fmt;
+    const uint32_t tiles_x = texture->width >> 3;
+    /* CLUT textures (most of the game's): every palette entry expanded and packed once, then one table lookup per
+       texel. The same values as psp_texel_rgba + the packing below: taken only when no texel can fail (x < bufw for
+       every clamped x) and every entry an index can select lies inside the decoded buffer (the per-texel path would
+       read those same bytes). */
+    const int clut_psm8 = raster->plan.psm == TC_GU_T8, clut_psm4 = raster->plan.psm == TC_GU_T4;
+    const unsigned entries = clut_psm8 ? 256u : 16u, entry_bytes = raster->plan.clut_psm == TC_GU_8888 ? 4u : 2u;
+    if (!HLE_3DS_TEXTURE_WHITE_DEBUG && (clut_psm8 || clut_psm4) && raster->plan.clut_psm != TC_GU_NONE &&
+        level->width && level->height && level->width <= level->bufw &&
+        (uint64_t)raster->plan.clut_offset + (uint64_t)entries * entry_bytes <= raster->plan.total_bytes) {
+        uint32_t table[256];
+        const uint8_t *clut = decode_buffer + raster->plan.clut_offset;
+        for (unsigned i = 0; i < entries; ++i) {
+            uint8_t color[4];
+            if (entry_bytes == 4u) memcpy(color, clut + i * 4u, 4u);
+            else {
+                uint16_t value;
+                memcpy(&value, clut + i * 2u, sizeof(value));
+                psp_5551(value, color);
+            }
+            table[i] = compact ? (uint32_t)(format == GPU_RGB565 ? hle_3ds_pack_rgb565(color) :
+                                            format == GPU_RGBA5551 ? hle_3ds_pack_rgba5551(color) :
+                                                                     hle_3ds_pack_rgba4(color))
+                               : (uint32_t)color[3] | (uint32_t)color[2] << 8 | (uint32_t)color[1] << 16 |
+                                     (uint32_t)color[0] << 24;   /* the ABGR byte order below, little-endian */
+        }
+        for (uint32_t y = 0; y < texture->height; ++y) {
+            const uint32_t source_y = y < level->height ? y : level->height - 1u;
+            const uint8_t *row = decode_buffer + level->offset + (size_t)source_y * row_bytes;
+            const uint32_t dy = texture->height - 1u - y;
+            const uint32_t row_tile = (dy >> 3) * tiles_x, morton_y = (uint32_t)morton_x[dy & 7u] << 1;
+            for (uint32_t x = 0; x < texture->width; ++x) {
+                const uint32_t source_x = x < level->width ? x : level->width - 1u;
+                const uint32_t ci = clut_psm8 ? row[source_x]
+                                              : (source_x & 1u) ? (uint32_t)row[source_x >> 1] >> 4 : row[source_x >> 1] & 15u;
+                const uint32_t index = (row_tile + (x >> 3)) * 64u + (morton_x[x & 7u] | morton_y);
+                if (compact) { const uint16_t packed = (uint16_t)table[ci]; memcpy(destination + index * 2u, &packed, 2u); }
+                else memcpy(destination + index * 4u, &table[ci], 4u);
+            }
+        }
+    } else
     for (uint32_t y = 0; y < texture->height; ++y) {
         const uint32_t source_y = y < level->height ? y : level->height - 1u;
+        const uint32_t dy = texture->height - 1u - y;
+        const uint32_t row_tile = (dy >> 3) * tiles_x, morton_y = (uint32_t)morton_x[dy & 7u] << 1;
         for (uint32_t x = 0; x < texture->width; ++x) {
             const uint32_t source_x = x < level->width ? x : level->width - 1u;
             uint8_t color[4];
-            if (!psp_texel_rgba(raster, decode_buffer, source_x, source_y, color)) return TC_ERR_FORMAT;
+            if (!psp_texel_rgba(raster, decode_buffer, row_bytes, source_x, source_y, color)) return TC_ERR_FORMAT;
 #if HLE_3DS_TEXTURE_WHITE_DEBUG
             /* Diagnostic-only: replace converted texels to prove texture fetch/binding. */
             color[0] = 255u;
@@ -232,10 +290,10 @@ static int decode_to_texture(RasterInfo *raster, C3D_Tex *texture, int *alpha_cl
             color[2] = 255u;
             color[3] = 255u;
 #endif
-            const uint32_t index = hle_3ds_texture_texel_index(x, y, texture->width, texture->height);
-            if (HLE_3DS_COMPACT) {
-                uint16_t packed = texture->fmt == GPU_RGB565 ? hle_3ds_pack_rgb565(color) :
-                    texture->fmt == GPU_RGBA5551 ? hle_3ds_pack_rgba5551(color) : hle_3ds_pack_rgba4(color);
+            const uint32_t index = (row_tile + (x >> 3)) * 64u + (morton_x[x & 7u] | morton_y);
+            if (compact) {
+                uint16_t packed = format == GPU_RGB565 ? hle_3ds_pack_rgb565(color) :
+                    format == GPU_RGBA5551 ? hle_3ds_pack_rgba5551(color) : hle_3ds_pack_rgba4(color);
                 memcpy(destination + index * 2u, &packed, sizeof(packed));
                 continue;
             }
@@ -277,9 +335,20 @@ static int slot_busy(const TextureSlot *slot)
 
 static TextureSlot *find_slot(uint32_t raster, int overlay)
 {
+    const unsigned hint = ((raster >> 4) * 2654435761u ^ (unsigned)overlay * 0x9du) >> 20 & (TEX_HINT_SLOTS - 1u);
+    const unsigned index = texture_hints[hint];
+    if (slots && index && index <= HLE_3DS_TEX_SLOTS) {
+        TextureSlot *slot = &slots[index - 1u];
+        if (slot->valid && !slot->dirty && slot->texture.raster == raster && slot->overlay == overlay)
+            return slot;
+    }
+    TextureSlot *stale = NULL;
     for (unsigned i = 0; slots && i < HLE_3DS_TEX_SLOTS; ++i)
-        if (slots[i].valid && slots[i].texture.raster == raster && slots[i].overlay == overlay) return &slots[i];
-    return NULL;
+        if (slots[i].valid && slots[i].texture.raster == raster && slots[i].overlay == overlay) {
+            if (!slots[i].dirty) { texture_hints[hint] = (uint16_t)(i + 1u); return &slots[i]; }
+            if (!stale) stale = &slots[i];
+        }
+    return stale;
 }
 
 static TextureSlot *choose_slot(void)
@@ -324,7 +393,15 @@ static int texture_prepare(uint32_t raster, int *alpha_class, int overlay)
         if (alpha_class) *alpha_class = slot->texture.alpha_class;
         return 1;
     }
-    if (slot && slot_busy(slot)) { ++decode_failures; ++fail_pinned_cache; return 0; }
+    if (slot && slot_busy(slot)) {
+        /* Batches in this frame still resolve by raster, so replacing their
+           snapshot would change what they draw. A previous submitted frame,
+           however, already holds the old GPU address and can coexist with a
+           fresh slot until its completion fence retires the old one. */
+        if (slot->pinned_frame == frame_serial) { ++decode_failures; ++fail_pinned_cache; return 0; }
+        slot->dirty = 1;
+        slot = NULL;
+    }
     if (slot) slot_drop(slot);
 
     RasterInfo info;

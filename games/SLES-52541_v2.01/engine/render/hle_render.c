@@ -79,13 +79,13 @@ static uint32_t gw_ok(uint32_t a) { return a && a < hle_ram_end - 4 ? gw(a) : 0;
 /* count a call; nonzero for the first --render-log calls of the hook (those are logged) */
 static int enter(int h) { return ++calls[h] <= (uint64_t)hle_opt_render_log; }
 
-/* cost of the translated driver originals: host time (every call; 1 in 16 for the frequent render-state set and
-   texture-cache access) and virtual cycles; a call during which the guest switched threads is not timed (its time
-   would include another guest thread's work) */
+/* cost of the translated driver originals: host time (1 call in 16 of each hook; per-call averages over the timed
+   ones - a clock read is an SVC on the 3DS, ~353 ticks in Azahar) and virtual cycles; a call during which the guest
+   switched threads is not timed (its time would include another guest thread's work) */
 static uint64_t g_us[H_N], g_cyc[H_N], g_timed[H_N], g_switched[H_N];
 #define GUEST_CALL(h, addr)                                                                                         \
     do {                                                                                                            \
-        int tm_ = ((h) != H_RSTATE && (h) != H_TEXCACHE) || ((uint32_t)calls[h] * 2654435761u) >> 28 == 0;          \
+        int tm_ = ((uint32_t)calls[h] * 2654435761u) >> 28 == 0;                                                    \
         uint64_t sw_ = hle_stat_switches, v0_ = hle_vtime;                                                          \
         uint32_t t0_ = tm_ ? w3d_plat_us() : 0;   /* integer us (PSP: no soft-float double per call) */          \
         GUEST_FN(addr)(c);   /* addr: the hook's name (hooks.def) */                                              \
@@ -687,8 +687,8 @@ void hle_render_report(void)
     LOG("render boundary (driver hooks): %llu flips\n", (unsigned long long)flips);
     for (int h = 0; h < H_N; h++)
         if (calls[h]) LOG("  %-30s %08x %12llu calls\n", hooks[h].name, hooks[h].addr, (unsigned long long)calls[h]);
-    /* what the translated originals cost (the HLE drops their DMA packets): host time, sampled 1/16 for the render
-       state and the texture cache, scaled up; virtual cycles of every call without a guest thread switch inside */
+    /* what the translated originals cost (the HLE drops their DMA packets): host time, sampled 1/16 and scaled up;
+       virtual cycles of every call without a guest thread switch inside */
     double tot_ms = 0;
     uint64_t tot_cyc = 0;
     for (int h = 0; h < H_N; h++) {

@@ -51,11 +51,17 @@ typedef struct {
     uint8_t used, fmt, prim, dn, strip, fast, kind, stride;
     uint32_t hold;                        /* == w3d_me_hold: a batch described to the Media Engine draws it */
     uint32_t vframe;                      /* w3d_vframe: the frame in which it was last validated */
+    uint32_t gen;                         /* building block contents: a new value on every conversion / in-place
+                                             re-bake (never reused), so the 3DS vertex cache can key by it */
 } Ent;
 /* w3d_me: the GE may read the entry (drawn in the open list) or a batch the ME builds will (held): neither
    evicted nor re-baked in place */
 extern uint32_t w3d_me_hold;
 int w3d_ent_busy(const Ent *e);
+uint32_t w3d_ent_gen_next(void);          /* a new Ent.gen value (never 0, never reused) */
+#ifdef HLE_3DS
+extern uint32_t w3d_citro3d_content_version;   /* w3d_citro3d_adapter.c: Ent.gen of the block being drawn, 0 = unknown */
+#endif
 
 typedef struct { float m[4][3]; } M43;
 /* a bone group of a converted lit / skinned mesh (hle_w3d_lit.c, stored after its vertices and sub-lists; declared here

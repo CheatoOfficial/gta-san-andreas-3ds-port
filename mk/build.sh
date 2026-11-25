@@ -175,6 +175,8 @@ python3 "$SRC/ps2rc/pack.py" cheader ${PACK:+"$PACK"} "$B/hle/hle_pack.h"
 # 3. runtime header: original + target delta (psp: masked accessors + rtx_/rmx_; host: the same with alias checks)
 if [ "$TARGET" = psp ] || [ "$TARGET" = 3ds ]; then MODE=psp; else MODE=check; fi
 YH="$Y_HDR"; { [ "$TARGET" = host ] || [ "$TARGET" = 3ds ]; } && YH=$(echo "$Y_HDR" | tr ',' '\n' | grep -v '^ca2\?$' | paste -sd, -)
+[ "$TARGET" = 3ds ] && [ "${Y_CA3:-1}" = 1 ] && YH="${YH:+$YH,}ca3"      # the ARM clamp (default on; Y_CA3=0 = the C form)
+[ "$TARGET" = 3ds ] && [ "${Y_AIQ:-0}" = 1 ] && YH="${YH:+$YH,}aiq"      # LQ / SQ accessors always inlined (experiment)
 python3 "$SRC/ps2rc/pipeline/patch_rt_header.py" "$SRC/runtime/r5900_rt.h" "$B/hle/rt/r5900_rt.h" --mode $MODE \
     --alias "$ALIAS" $MASKBASE ${YH:+--y "$YH"}
 cd "$B"

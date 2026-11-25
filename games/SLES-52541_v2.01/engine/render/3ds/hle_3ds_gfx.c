@@ -6,7 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <time.h>
+#include <sys/stat.h>
 #include "hle.h"
+#include "hle_fast.h"
 #include "hle_3ds_gfx.h"
 #include "hle_3ds_homogeneous.h"
 #include "hle_3ds_world_clip.h"
@@ -16,6 +19,9 @@
 #include "hle_hud.h"
 #include "w3d_citro3d_backend.h"
 #include "vshader_shbin.h"
+#if HLE_3DS_FLAT_SHADER && HLE_3DS_GPU_LIGHT
+#error "Flat shader requires CPU lighting/skinning (HLE_3DS_GPU_LIGHT=0)"
+#endif
 
 /* These switches are local renderer probes; normal rendering leaves them disabled. */
 #ifndef HLE_3DS_TEXTURE_COLOR_DEBUG
@@ -73,7 +79,7 @@ _Static_assert(offsetof(Hle3dsVertex, color) == offsetof(W3dC3dVertex, color), "
 _Static_assert(offsetof(Hle3dsVertex, uv) == offsetof(W3dC3dVertex, uv), "UV offset");
 _Static_assert(offsetof(Hle3dsVertex, view_z) == offsetof(W3dC3dVertex, view_z), "view z offset");
 
-typedef struct { unsigned first, count; } Hle3dsBatchRange;
+typedef struct { unsigned first, count; const void *ext; } Hle3dsBatchRange;   /* ext: drawn from a cache entry */
 /* screen: 0 top, 1 bottom (the dual-screen HUD layout, hle_hud.h) */
 typedef struct { unsigned first, count; RndState state; uint8_t lines, screen, radar; } Hle3ds2dBatch;
 
@@ -118,6 +124,8 @@ static int overlay_diag_logged;
 static u8 *capture_rgb;
 static int gfx_ready, c3d_initialized;
 static uint32_t current_clear_color = CLEAR_COLOR;
+static int presented_content;                 /* any frame with draws presented yet */
+static unsigned empty_presents_skipped, bottom_empty_presents;
 
 unsigned hle_3ds_gfx_frame_for_draw(void) { return present_count + 1u; }
 
@@ -138,12 +146,32 @@ static GPU_CULLMODE batch_cull_mode(const W3dState *state)
 static int uv_probe_logged;
 #endif
 
+/* x_shots=N (ps2rc.cfg): playtest screenshots of both screens every N presents into a per-session folder,
+   sdmc:/3ds/ps2rc-sa/shots/<date-time>/. Read at the first drawn frame: the cfg file loads after gfx init. */
+static int shots_interval = -1;
+static char capture_dir[64] = "sdmc:/3ds/ps2rc-sa";
+static void shots_init(void)
+{
+    shots_interval = hle_x_opt("shots", 0);
+    if (shots_interval <= 0) { shots_interval = 0; return; }
+    if (!capture_rgb) capture_rgb = linearAlloc(240u * 400u * 3u);
+    if (!capture_rgb) { LOG("shots: no linear memory for the capture buffer\n"); shots_interval = 0; return; }
+    time_t now = time(NULL);
+    struct tm *t = gmtime(&now);
+    mkdir("sdmc:/3ds/ps2rc-sa/shots", 0777);
+    snprintf(capture_dir, sizeof(capture_dir), "sdmc:/3ds/ps2rc-sa/shots/%04d%02d%02d-%02d%02d%02d",
+             t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+    mkdir(capture_dir, 0777);
+    LOG("shots: every %d presents into %s\n", shots_interval, capture_dir);
+}
+
 static void save_target(C3D_RenderTarget *target, unsigned height, const char *kind, unsigned frame);
 static void save_debug_frame(unsigned frame)
 {
     save_target(top, 400u, "frame", frame);
     if (bottom_active) save_target(bottom, 320u, "bottom", frame);
     ++capture_count;
+    if (shots_interval > 0) { hle_plat_log_flush(); return; }
     LOG("Citro3D capture: frame %u (%u of %u)%s\n", frame, capture_count, (unsigned)HLE_3DS_CAPTURE_MAX,
         bottom_active ? " with the bottom screen" : "");
     hle_plat_log_flush();
@@ -160,13 +188,16 @@ static void save_target(C3D_RenderTarget *target, unsigned height, const char *k
                             (u32 *)capture_rgb, GX_BUFFER_DIM(240, height), flags);
     GSPGPU_InvalidateDataCache(capture_rgb, 240u * height * 3u);
     char path[96];
-    snprintf(path, sizeof(path), "sdmc:/3ds/ps2rc-sa/gpu-%s-%06u.ppm", kind, frame);
+    snprintf(path, sizeof(path), "%s/gpu-%s-%06u.ppm", capture_dir, kind, frame);
     FILE *file = fopen(path, "wb");
     if (!file) {
         LOG("Citro3D capture: fopen failed for %s\n", path);
         hle_plat_log_flush();
         return;
     }
+    /* 64 KiB: with newlib's 1 KiB buffer the row writes became ~280 SD writes per file, a 2-4 s freeze per x_shots
+       capture on hardware (b116) */
+    setvbuf(file, NULL, _IOFBF, 64u * 1024u);
     fprintf(file, "P6\n240 %u\n255\n", height);
     /* RGB8 transfer memory is BGR; P6 files require RGB byte order. Keep the
        GPU destination read-only so a later transfer cannot race dirty lines. */
@@ -192,6 +223,10 @@ static unsigned fog_morton8(unsigned x, unsigned y)
 
 static void fog_environment(int enabled, uint32_t color)
 {
+#if HLE_3DS_FLAT_SHADER == 2
+    /* Diagnostic only: simple shader has no projective fog coordinates. */
+    enabled = 0;
+#endif
     C3D_TexEnv *env = C3D_GetTexEnv(1);
     C3D_TexEnvInit(env);
     C3D_TexBind(0, enabled ? &fog_ramp : NULL);
@@ -221,6 +256,8 @@ static void watchdog_main(void *arg)
     unsigned last_f = wd_frames, still = 0;
     for (;;) {
         svcSleepThread(1000000000LL);
+        /* Completed runs wait for START with both progress counters stopped. */
+        if (hle_exit_reason()[0]) return;
         const uint64_t v = hle_vtime;
         const unsigned f = wd_frames;
         if (v != last_v || f != last_f) { last_v = v; last_f = f; still = 0; continue; }
@@ -266,6 +303,7 @@ int hle_3ds_gfx_init(void)
     projection_uniform = shaderInstanceGetUniformLocation(shader_program.vertexShader, "projection");
     fog_uniform = shaderInstanceGetUniformLocation(shader_program.vertexShader, "fogparams");
     uv_scale_uniform = shaderInstanceGetUniformLocation(shader_program.vertexShader, "uvscale");
+#if !HLE_3DS_FLAT_SHADER
     {
         shaderInstance_s *vs = shader_program.vertexShader;
         lit_bool = shaderInstanceGetUniformLocation(vs, "litmode");
@@ -288,6 +326,7 @@ int hle_3ds_gfx_init(void)
         C3D_BoolUnifSet(GPU_VERTEX_SHADER, skin_bool, false);
         C3D_BoolUnifSet(GPU_VERTEX_SHADER, obj_bool, false);
     }
+#endif
     if (projection_uniform < 0 || fog_uniform < 0 || uv_scale_uniform < 0) goto fail;
     C3D_AttrInfo *attributes = C3D_GetAttrInfo();
     AttrInfo_Init(attributes);
@@ -537,32 +576,54 @@ static inline void write_world_vertex(Hle3dsVertex *o, const float position[4], 
 #if HLE_3DS_GPU_LIGHT
 /* A GPU-lit batch: projection = screen x camera x world, plus the lighting of w3d_citro3d_convert_lit_range_gpu. */
 static int lit_uniforms_active;
+/* Per-world-pass shader flags. Citro3D marks its boolean block dirty even
+   when writing the same value, so repeat batches can retain the GPU state. */
+static int lit_shader_flags = -1;
+static void set_lit_flags(unsigned flags)
+{
+    if (lit_shader_flags == (int)flags) return;
+    C3D_BoolUnifSet(GPU_VERTEX_SHADER, lit_bool, (flags & 1u) != 0);
+    C3D_BoolUnifSet(GPU_VERTEX_SHADER, skin_bool, (flags & 2u) != 0);
+    C3D_BoolUnifSet(GPU_VERTEX_SHADER, obj_bool, (flags & 4u) != 0);
+    lit_shader_flags = (int)flags;
+}
+/* Adjacent chunks/material passes often share the same transform. Reuse only
+   the CPU matrix result; every GPU uniform write below is still issued. The
+   cache is reset before each world's draw loop, where world_projection is fixed. */
+static struct {
+    int valid;
+    float world[12], proj[16];
+    C3D_Mtx combined;
+} lit_transform_cache;
 static void set_lit_uniforms(const W3dGpuLight *g)
 {
     const float *w = g->world, *m = g->proj;
     /* world rows (model to view): row j = (w[j], w[3 + j], w[6 + j], w[9 + j]) */
     float wr[3][4];
     for (int j = 0; j < 3; ++j) { wr[j][0] = w[j]; wr[j][1] = w[3 + j]; wr[j][2] = w[6 + j]; wr[j][3] = w[9 + j]; }
-    C3D_Mtx camera_world, combined;
-    for (int i = 0; i < 4; ++i) {
-        float r[4];
-        for (int c = 0; c < 4; ++c)
-            r[c] = m[i] * wr[0][c] + m[4 + i] * wr[1][c] + m[8 + i] * wr[2][c] + (c == 3 ? m[12 + i] : 0.0f);
-        camera_world.r[i].x = r[0]; camera_world.r[i].y = r[1]; camera_world.r[i].z = r[2]; camera_world.r[i].w = r[3];
+    if (!lit_transform_cache.valid || memcmp(lit_transform_cache.world, w, sizeof g->world) ||
+        memcmp(lit_transform_cache.proj, m, sizeof g->proj)) {
+        C3D_Mtx camera_world;
+        for (int i = 0; i < 4; ++i) {
+            float r[4];
+            for (int c = 0; c < 4; ++c)
+                r[c] = m[i] * wr[0][c] + m[4 + i] * wr[1][c] + m[8 + i] * wr[2][c] + (c == 3 ? m[12 + i] : 0.0f);
+            camera_world.r[i].x = r[0]; camera_world.r[i].y = r[1]; camera_world.r[i].z = r[2]; camera_world.r[i].w = r[3];
+        }
+        Mtx_Multiply(&lit_transform_cache.combined, &world_projection, &camera_world);
+        memcpy(lit_transform_cache.world, w, sizeof g->world);
+        memcpy(lit_transform_cache.proj, m, sizeof g->proj);
+        lit_transform_cache.valid = 1;
     }
-    Mtx_Multiply(&combined, &world_projection, &camera_world);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &combined);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &lit_transform_cache.combined);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, viewz_uniform, wr[2][0], wr[2][1], wr[2][2], wr[2][3]);
     if (g->mode == 1) {                         /* GPU static: vertex colour + the material step only */
         C3D_FVUnifSet(GPU_VERTEX_SHADER, postmul_uniform, g->post_mul[0], g->post_mul[1], g->post_mul[2], g->post_mul[3]);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, postadd_uniform, g->post_add[0], g->post_add[1], g->post_add[2], 0.0f);
-        C3D_BoolUnifSet(GPU_VERTEX_SHADER, lit_bool, false);
-        C3D_BoolUnifSet(GPU_VERTEX_SHADER, skin_bool, false);
-        C3D_BoolUnifSet(GPU_VERTEX_SHADER, obj_bool, true);
+        set_lit_flags(4u);
         lit_uniforms_active = 1;
         return;
     }
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, obj_bool, false);
     for (int j = 0; j < 3; ++j)
         C3D_FVUnifSet(GPU_VERTEX_SHADER, nrow_uniform + j, wr[j][0], wr[j][1], wr[j][2], 0.0f);
     for (int l = 0; l < 4; ++l) {
@@ -582,16 +643,13 @@ static void set_lit_uniforms(const W3dGpuLight *g)
             rows[r].z = g->bones[r][2]; rows[r].w = g->bones[r][3];
         }
     }
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, skin_bool, g->skin != 0);
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, lit_bool, true);
+    set_lit_flags(g->skin ? 3u : 1u);
     lit_uniforms_active = 1;
 }
 static void clear_lit_uniforms(void)
 {
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &world_projection);
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, lit_bool, false);
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, skin_bool, false);
-    C3D_BoolUnifSet(GPU_VERTEX_SHADER, obj_bool, false);
+    set_lit_flags(0u);
     lit_uniforms_active = 0;
 }
 #endif
@@ -677,9 +735,44 @@ static void draw_overlay_batches(C3D_TexEnv *environment, unsigned screen)
     }
 }
 
+void hle_cdasync_shutdown(void) __attribute__((weak));
+
+/* Closing from the HOME Menu. b116 hardware froze then crashed here when exit(0) ran with the disc reader still on
+   core 2, NDSP still playing and the GPU possibly drawing from linear buffers the exit releases. Stop them in that
+   order, then give the screens back (gfxExit) before the process ends. */
+static void quit_to_home(void)
+{
+    LOG("HOME Menu close request: stopping the disc reader, audio and GPU before exit\n");
+    if (hle_cdasync_shutdown) hle_cdasync_shutdown();
+    hle_iop_report();                      /* the IOP statistics; destroys the NDSP audio model (ndspExit) */
+    hle_disc_report();
+    hle_plat_log_flush();
+    hle_3ds_gfx_shutdown();                /* C3D_Fini waits for queued GPU work before buffers are freed */
+    gfxExit();
+    exit(0);
+}
+
 void hle_3ds_gfx_present(void)
 {
     if (!gfx_ready) return;
+    /* HOME Menu, power button and lid close are only handled inside aptMainLoop (it blocks while the game is suspended);
+       without it the HOME button did nothing on hardware. false = the user closed the game from the HOME Menu. */
+    if (!aptMainLoop()) quit_to_home();
+    /* GTA SA flips without drawing anything when it skips a render (about 1 main-loop iteration in 4 on hardware).
+       The PS2 keeps showing the last picture; presenting here would show only the clear colour for a frame and blank
+       the bottom-screen HUD (the radar flicker). Keep the previous frame on both screens instead. A colour clear alone
+       does not count as drawing: the skipped iterations still clear. */
+    if (presented_content && !overlay_batch_count && !sky_batch_count &&
+        w3d_citro3d_frame_batch_count() <= 0 && w3d_citro3d_frame_vertex_count() <= 0) {
+        ++empty_presents_skipped;
+#if HLE_3DS_PROF
+        ++wd_frames;
+#endif
+        overlay_vertex_count = overlay_dropped_vertices = overlay_texture_omissions = overlay_feedback_skipped = 0;
+        sky_vertex_count = sky_dropped_vertices = 0;
+        w3d_citro3d_frame_reset();
+        return;
+    }
     /* Wait for the previous frame's GPU work BEFORE the CPU rewrites the shared vertex buffers below. Without
        C3D_FRAME_NONBLOCK, C3D_FrameBegin always waits for the GPU; C3D_FRAME_SYNCDRAW would add C3D_FrameSync, the
        60 Hz frame-rate wait, which only costs time (~half a vblank per frame) while frames take far longer than
@@ -690,6 +783,9 @@ void hle_3ds_gfx_present(void)
     hle_3ds_stage = 2;
     const uint64_t tick_begin = svcGetSystemTick();
     hle_3ds_texture_gpu_synced();
+    /* The previous present's GPU work is done: vertex-cache entries pinned two frames ago (drawn in place by it) may
+       be evicted from now on. Counting frames here, not in the empty-flip path, keeps the pin tied to this wait. */
+    w3d_citro3d_cache_new_frame();
     const W3dC3dVertex *source = w3d_citro3d_frame_vertices();
     const int source_count = w3d_citro3d_frame_vertex_count();
     const W3dC3dBatch *batches = w3d_citro3d_frame_batches();
@@ -755,7 +851,20 @@ void hle_3ds_gfx_present(void)
         unsigned source_end = batch->first_vertex + batch->vertex_count;
         if (!batch->src && source_end > (unsigned)source_count) source_end = (unsigned)source_count;
         const unsigned output_first = (unsigned)output_count;
+        batch_ranges[b].ext = NULL;
 #if HLE_3DS_GPU_CLIP
+#if HLE_3DS_GPU_LIGHT && HLE_3DS_ZERO_COPY
+        /* a vertex-cache hit that would be copied as is: draw it from the entry (linear memory, flushed when stored,
+           pinned until the GPU is past this frame) */
+        if (batch->src && gpu_batch_copies_as_is(batch->screen, batch->state.fog) && batch->vertex_count >= 3u) {
+            const unsigned n = batch->vertex_count / 3u * 3u;
+            drawn_triangles += n / 3u;
+            batch_ranges[b].first = 0;
+            batch_ranges[b].count = n;
+            batch_ranges[b].ext = batch->src;
+            continue;
+        }
+#endif
         /* A batch whose conversion saw only finite values, and no vertex behind the near plane when fogged, would
            take the copy-as-is branch below for every triangle: copy it in one block instead. */
         if (gpu_batch_copies_as_is(batch->screen, batch->state.fog) && source_end > batch->first_vertex) {
@@ -909,35 +1018,76 @@ void hle_3ds_gfx_present(void)
     /* Init/Add mutate the descriptor; Set marks the new binding dirty after
        the preceding draw consumed GetBufInfo's original dirty flag. */
     C3D_SetBufInfo(buffers);
+    const void *bound_buffer = vertex_buffer;
 #if HLE_3DS_GPU_CLIP
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &world_projection);
     C3D_DepthMap(true, 1.0f, 1.0f);
 #endif
+    /* Fixed-function state equal to the previous batch's is not set again: every Citro3D setter marks its block dirty
+       and the next draw re-emits it (the fog stage even re-inits a tex env and rebinds the ramp). Reset here, so the
+       first batch sets everything after the sky / 2D setup above. Uniforms are not cached (measured no gain). */
+#if HLE_3DS_GPU_LIGHT
+    lit_transform_cache.valid = 0;
+    lit_shader_flags = -1;
+#endif
+    struct {
+        int valid;
+        GPU_CULLMODE cull;
+        int depth_on, depth_func, depth_write;
+        int atest;
+        int blend, src, dst;
+        const void *tex, *tex_data;              /* the C3D_Tex and what TexBind sent of it: a slot re-decoded */
+        u32 tex_dim;                             /* during this pass is a new image in the same object */
+        int tex_fmt;
+        int linear, wrap_u, wrap_v;
+        int fog;
+        uint32_t fog_color;
+    } last = {0};
     for (int b = 0; b < batch_count; ++b) {
         const W3dC3dBatch *batch = &batches[b];
         const Hle3dsBatchRange range = batch_ranges[b];
         if (!range.count) continue;
+        const void *want_buffer = range.ext ? range.ext : (const void *)vertex_buffer;
+        if (want_buffer != bound_buffer) {             /* a cache entry drawn in place, or back to the frame buffer */
+            BufInfo_Init(buffers);
+            BufInfo_Add(buffers, want_buffer, sizeof(Hle3dsVertex), 4, 0x3210);
+            C3D_SetBufInfo(buffers);
+            bound_buffer = want_buffer;
+        }
 
-        C3D_CullFace(batch_cull_mode(&batch->state));
+        const GPU_CULLMODE cull = batch_cull_mode(&batch->state);
+        if (!last.valid || cull != last.cull) { C3D_CullFace(cull); last.cull = cull; }
         const HleDepthState depth = hle_3ds_depth_state(batch->state.ztest, batch->state.zwrite);
         const GPU_TESTFUNC depth_func = depth.func == HLE_DEPTH_GREATER ? GPU_GREATER :
             depth.func == HLE_DEPTH_GEQUAL ? GPU_GEQUAL : GPU_ALWAYS;
-        C3D_DepthTest(depth.enabled, depth_func, depth.write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
-        C3D_AlphaTest(batch->state.atest != 0,
-                      batch->state.atest == 2 ? GPU_GEQUAL : batch->state.atest == 3 ? GPU_LESS : GPU_GREATER,
-                      batch->state.atest == 2 ? 128 : batch->state.atest == 3 ? 128 : 0);
-        if (batch->state.blend) {
-            static const GPU_BLENDFACTOR factor_map[12] = {
-                GPU_ZERO, GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR, GPU_SRC_ALPHA,
-                GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA, GPU_DST_COLOR,
-                GPU_ONE_MINUS_DST_COLOR, GPU_SRC_ALPHA_SATURATE
-            };
-            const int src = batch->state.src_blend >= 1 && batch->state.src_blend <= 11 ? batch->state.src_blend : 5;
-            const int dst = batch->state.dst_blend >= 1 && batch->state.dst_blend <= 11 ? batch->state.dst_blend : 6;
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, factor_map[src], factor_map[dst],
-                           factor_map[src], factor_map[dst]);
-        } else {
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        if (!last.valid || depth.enabled != last.depth_on || (int)depth_func != last.depth_func ||
+            depth.write != last.depth_write) {
+            C3D_DepthTest(depth.enabled, depth_func, depth.write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+            last.depth_on = depth.enabled; last.depth_func = (int)depth_func; last.depth_write = depth.write;
+        }
+        if (!last.valid || batch->state.atest != last.atest) {
+            C3D_AlphaTest(batch->state.atest != 0,
+                          batch->state.atest == 2 ? GPU_GEQUAL : batch->state.atest == 3 ? GPU_LESS : GPU_GREATER,
+                          batch->state.atest == 2 ? 128 : batch->state.atest == 3 ? 128 : 0);
+            last.atest = batch->state.atest;
+        }
+        {
+            const int blend = batch->state.blend != 0;
+            const int src = !blend ? 0 : batch->state.src_blend >= 1 && batch->state.src_blend <= 11 ? batch->state.src_blend : 5;
+            const int dst = !blend ? 0 : batch->state.dst_blend >= 1 && batch->state.dst_blend <= 11 ? batch->state.dst_blend : 6;
+            if (!last.valid || blend != last.blend || src != last.src || dst != last.dst) {
+                static const GPU_BLENDFACTOR factor_map[12] = {
+                    GPU_ZERO, GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR, GPU_SRC_ALPHA,
+                    GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA, GPU_DST_COLOR,
+                    GPU_ONE_MINUS_DST_COLOR, GPU_SRC_ALPHA_SATURATE
+                };
+                if (blend)
+                    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, factor_map[src], factor_map[dst],
+                                   factor_map[src], factor_map[dst]);
+                else
+                    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+                last.blend = blend; last.src = src; last.dst = dst;
+            }
         }
 #if HLE_3DS_TEXTURE_COLOR_DEBUG
         /* Diagnostic capture mode: isolate decoded texture sampling from PS2 vertex/material colour. */
@@ -950,35 +1100,61 @@ void hle_3ds_gfx_present(void)
 #endif
 
         const Hle3dsTexture *texture = batch->raster ? hle_3ds_texture_get(batch->raster) : NULL;
-        if (texture) {
-            C3D_TexSetFilter((C3D_Tex *)&texture->tex,
-                             (batch->filter == 2 || batch->filter == 4 || batch->filter == 6) ? GPU_LINEAR : GPU_NEAREST,
-                             (batch->filter == 2 || batch->filter == 4 || batch->filter == 6) ? GPU_LINEAR : GPU_NEAREST);
-            const GPU_TEXTURE_WRAP_PARAM wrap_u = batch->address_u == 2 ? GPU_MIRRORED_REPEAT :
-                batch->address_u == 3 || batch->address_u == 4 ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
-            const GPU_TEXTURE_WRAP_PARAM wrap_v = batch->address_v == 2 ? GPU_MIRRORED_REPEAT :
-                batch->address_v == 3 || batch->address_v == 4 ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
-            C3D_TexSetWrap((C3D_Tex *)&texture->tex, wrap_u, wrap_v);
-            /* C3D_TexBind takes unit index 0..2; GPU_TEXUNIT0 is a bit mask (1). */
-            C3D_TexBind(1, (C3D_Tex *)&texture->tex);
+        const void *bound_tex = texture ? (const void *)&texture->tex : (const void *)&blank_tex;
+        const int linear = batch->filter == 2 || batch->filter == 4 || batch->filter == 6;
+        const GPU_TEXTURE_WRAP_PARAM wrap_u = batch->address_u == 2 ? GPU_MIRRORED_REPEAT :
+            batch->address_u == 3 || batch->address_u == 4 ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
+        const GPU_TEXTURE_WRAP_PARAM wrap_v = batch->address_v == 2 ? GPU_MIRRORED_REPEAT :
+            batch->address_v == 3 || batch->address_v == 4 ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
+        if (!last.valid || bound_tex != last.tex ||
+            (texture && (linear != last.linear || (int)wrap_u != last.wrap_u || (int)wrap_v != last.wrap_v ||
+                         texture->tex.data != last.tex_data || texture->tex.dim != last.tex_dim ||
+                         (int)texture->tex.fmt != last.tex_fmt))) {
+            const int was_textured = last.valid && last.tex != (const void *)&blank_tex;
+            if (texture) {
+                C3D_TexSetFilter((C3D_Tex *)&texture->tex, linear ? GPU_LINEAR : GPU_NEAREST, linear ? GPU_LINEAR : GPU_NEAREST);
+                C3D_TexSetWrap((C3D_Tex *)&texture->tex, wrap_u, wrap_v);
+                /* C3D_TexBind takes unit index 0..2; GPU_TEXUNIT0 is a bit mask (1). */
+                C3D_TexBind(1, (C3D_Tex *)&texture->tex);
+            } else {
+                C3D_TexBind(1, &blank_tex);
+            }
+            /* the combiner stage only changes between textured and untextured batches */
+            if (!last.valid || was_textured != (texture != NULL)) {
+                if (texture) {
 #if HLE_3DS_TEXTURE_COLOR_DEBUG
-            C3D_TexEnvSrc(environment, C3D_Both, GPU_TEXTURE1, 0, 0);
-            C3D_TexEnvFunc(environment, C3D_Both, GPU_REPLACE);
+                    C3D_TexEnvSrc(environment, C3D_Both, GPU_TEXTURE1, 0, 0);
+                    C3D_TexEnvFunc(environment, C3D_Both, GPU_REPLACE);
 #else
-            C3D_TexEnvSrc(environment, C3D_Both, GPU_TEXTURE1, GPU_PRIMARY_COLOR, 0);
-            C3D_TexEnvFunc(environment, C3D_Both, GPU_MODULATE);
+                    C3D_TexEnvSrc(environment, C3D_Both, GPU_TEXTURE1, GPU_PRIMARY_COLOR, 0);
+                    C3D_TexEnvFunc(environment, C3D_Both, GPU_MODULATE);
 #endif
-        } else {
-            C3D_TexBind(1, &blank_tex);
-            C3D_TexEnvSrc(environment, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-            C3D_TexEnvFunc(environment, C3D_Both, GPU_REPLACE);
+                } else {
+                    C3D_TexEnvSrc(environment, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+                    C3D_TexEnvFunc(environment, C3D_Both, GPU_REPLACE);
+                }
+                /* GetTexEnv marks it dirty once; subsequent direct edits need to invalidate the stage again. */
+                C3D_DirtyTexEnv(environment);
+            }
+            last.tex = bound_tex; last.linear = linear; last.wrap_u = (int)wrap_u; last.wrap_v = (int)wrap_v;
+            last.tex_data = texture ? texture->tex.data : NULL;
+            last.tex_dim = texture ? texture->tex.dim : 0;
+            last.tex_fmt = texture ? (int)texture->tex.fmt : -1;
         }
-        /* GetTexEnv marks it dirty once; subsequent direct edits need to invalidate the stage again. */
-        C3D_DirtyTexEnv(environment);
 #if HLE_3DS_TEXTURE_COLOR_DEBUG
-        fog_environment(0, 0);
+        const int fog_on = 0;
+        const uint32_t fog_color = 0;
 #else
-        fog_environment(batch->state.fog, batch->state.fog_color);
+        const int fog_on = batch->state.fog != 0;
+        const uint32_t fog_color = fog_on ? batch->state.fog_color : 0;
+#endif
+        if (!last.valid || fog_on != last.fog || fog_color != last.fog_color) {
+            fog_environment(fog_on, fog_color);
+            last.fog = fog_on; last.fog_color = fog_color;
+        }
+        last.valid = 1;
+#if HLE_3DS_TEXTURE_COLOR_DEBUG || HLE_3DS_DISABLE_DEPTH_DEBUG
+        last.valid = 0;                                     /* the diagnostic overrides above set state behind the cache */
 #endif
         float fog_a, fog_b;
         hle_3ds_fog_linear(batch->state.fog, batch->far_z, batch->fog_z, &fog_a, &fog_b);
@@ -1012,10 +1188,15 @@ void hle_3ds_gfx_present(void)
     draw_overlay_batches(environment, 0);
     if (bottom_active) {
         /* The dual-screen HUD: cleared every frame, so screens without HUD (cutscenes, menus) leave it black. */
-        C3D_RenderTargetClear(bottom, C3D_CLEAR_ALL, HLE_3DS_RGBA8(0, 0, 0, 0xFF), 0);
+        /* This target has no depth allocation. Citro3D 1.7.1 does not mask
+           C3D_CLEAR_DEPTH for a NULL depth buffer before queuing a GX fill. */
+        C3D_RenderTargetClear(bottom, C3D_CLEAR_COLOR, HLE_3DS_RGBA8(0, 0, 0, 0xFF), 0);
         C3D_FrameDrawOn(bottom);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &bottom_projection);
         draw_overlay_batches(environment, 1);
+        unsigned bottom_batches = 0;
+        for (unsigned b = 0; b < overlay_batch_count; ++b) bottom_batches += overlay_batches[b].screen;
+        if (!bottom_batches) ++bottom_empty_presents;
     }
     if (!overlay_diag_logged && present_count >= (HLE_3DS_CAPTURE_START_FRAME ? HLE_3DS_CAPTURE_START_FRAME : 1680u)) {
         const unsigned limit = overlay_batch_count < 12u ? overlay_batch_count : 12u;
@@ -1068,8 +1249,32 @@ void hle_3ds_gfx_present(void)
             LOG("Citro3D convert (120 frames, per frame): static %.1f ms %llu verts %llu calls | lit %.1f ms %llu verts %llu calls\n",
                 (double)ct[0] * ms, (unsigned long long)(cv[0] / 120u), (unsigned long long)(cc[0] / 120u),
                 (double)ct[1] * ms, (unsigned long long)(cv[1] / 120u), (unsigned long long)(cc[1] / 120u));
+#if HLE_3DS_PROF
+            {
+                extern void w3d_citro3d_lit_prof(uint64_t ticks[4], uint64_t calls[4]);
+                uint64_t lt[4], lcalls[4];
+                w3d_citro3d_lit_prof(lt, lcalls);
+                LOG("Citro3D lit split (120 frames, per frame): hash %.2f ms (%llu) | hit screen %.2f ms (%llu) | "
+                    "convert %.2f ms (%llu) | rest of the lit time %.2f ms\n", (double)lt[0] * ms,
+                    (unsigned long long)(lcalls[0] / 120u), (double)lt[1] * ms, (unsigned long long)(lcalls[1] / 120u),
+                    (double)lt[2] * ms, (unsigned long long)(lcalls[2] / 120u),
+                    (double)(ct[1] > lt[0] + lt[1] + lt[2] ? ct[1] - lt[0] - lt[1] - lt[2] : 0) * ms);
+                extern void w3d_citro3d_static_prof(uint64_t ticks[3], uint64_t calls[3]);
+                uint64_t st[3], scalls[3];
+                w3d_citro3d_static_prof(st, scalls);
+                LOG("Citro3D static split (120 frames, per frame): hash %.2f ms (%llu) | hit screen %.2f ms (%llu) | "
+                    "convert %.2f ms (%llu) | rest of the static time %.2f ms\n", (double)st[0] * ms,
+                    (unsigned long long)(scalls[0] / 120u), (double)st[1] * ms, (unsigned long long)(scalls[1] / 120u),
+                    (double)st[2] * ms, (unsigned long long)(scalls[2] / 120u),
+                    (double)(ct[0] > st[0] + st[1] + st[2] ? ct[0] - st[0] - st[1] - st[2] : 0) * ms);
+            }
+#endif
             LOG("Citro3D budget skips (120 frames, per frame): %u static meshes\n", w3d_citro3d_budget_skipped() / 120u);
             w3d_citro3d_log_static_cut(120u);
+            {
+                extern void hle_3ds_io_log_window(void);   /* hle_3ds_platform.c: SD time behind this window */
+                hle_3ds_io_log_window();
+            }
 #if HLE_3DS_GPU_LIGHT
             {
                 uint64_t lc[7];
@@ -1121,10 +1326,13 @@ void hle_3ds_gfx_present(void)
     if (present_count % 120 == 0) hle_3ds_texture_report(present_count);
     if (present_count % 120 == 0) hle_hud_log_bounds(present_count);
     if (present_count <= 12 || present_count % 120 == 0 || overlay_dropped_vertices) {
-        LOG("Citro3D 2D overlay frame %u: %u batches, %u vertices, dropped=%u, texture omissions=%u, feedback skipped=%u (%dx%d source)\n",
+        LOG("Citro3D 2D overlay frame %u: %u batches, %u vertices, dropped=%u, texture omissions=%u, feedback skipped=%u (%dx%d source), "
+            "empty flips kept %u, bottom-empty presents %u\n",
             present_count, overlay_batch_count, overlay_vertex_count, overlay_dropped_vertices,
-            overlay_texture_omissions, overlay_feedback_skipped, overlay_screen_width, overlay_screen_height);
+            overlay_texture_omissions, overlay_feedback_skipped, overlay_screen_width, overlay_screen_height,
+            empty_presents_skipped, bottom_empty_presents);
     }
+    if (input_triangles || overlay_batch_count) presented_content = 1;
     /* The dual-screen layout takes the bottom screen once the game draws (boot messages stay readable until then),
        so intro movies and cutscenes leave it black like the showcase rather than showing the console. */
     if (!bottom_active && (input_triangles || overlay_batch_count) && hle_hud_bottom_layout()) enable_bottom();
@@ -1132,7 +1340,10 @@ void hle_3ds_gfx_present(void)
         ? (present_count >= HLE_3DS_CAPTURE_START_FRAME &&
            (present_count - HLE_3DS_CAPTURE_START_FRAME) % HLE_3DS_CAPTURE_INTERVAL == 0)
         : (capture_count == 0 || present_count % HLE_3DS_CAPTURE_INTERVAL == 0);
+    if ((input_triangles || overlay_batch_count) && shots_interval < 0) shots_init();
     if ((input_triangles || overlay_batch_count) && capture_count < HLE_3DS_CAPTURE_MAX && capture_due) {
+        save_debug_frame(present_count);
+    } else if (shots_interval > 0 && present_count % (unsigned)shots_interval == 0 && capture_count < 20000u) {
         save_debug_frame(present_count);
     }
     overlay_vertex_count = overlay_batch_count = overlay_dropped_vertices = overlay_texture_omissions = overlay_feedback_skipped = 0;

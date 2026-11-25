@@ -1,7 +1,10 @@
 /* Deterministic controller input for local Azahar startup diagnostics only.
  * Do not enable this in a normal game or a distributed 3DSX. */
 #include <stdint.h>
+#include <math.h>
 #include "hle.h"
+#include "hle_w3d.h"
+extern W3dCam w3d_cam;
 
 #ifndef HLE_DEV_PAD_SCRIPTED
 #define HLE_DEV_PAD_SCRIPTED 1
@@ -46,62 +49,7 @@ static const ProbeEvent events[] = {
     { 50300, 54000, UP, 0, -96 },
     { 54100, 54500, TRIANGLE, 0, 0 },
     { 54600, 58000, UP, 0, -96 },
-    /* Sustained on-foot check: sprint, turn both ways, jump, then idle so the probe shows settled state. */
-    { 58100, 64000, UP | CROSS, 0, -127 },
-    { 64000, 68000, UP, 100, -100 },
-    { 68000, 72000, UP | CROSS, -100, -100 },
-    { 72000, 72400, SQUARE, 0, 0 },
-    { 72500, 80000, UP, 0, -127 },
-    { 80000, 86000, UP | CROSS, 60, -110 },
-    { 86000, 90000, UP, -90, -90 },
-    { 90000, 100000, UP | CROSS, 0, -127 },
-    { 100000, 104000, UP, 110, -60 },
-    { 104000, 120000, UP | CROSS, 0, -127 },
-    /* After the measured route: open the pause menu, stay 6 s, resume (both-screen HUD transition check). */
-    { 121000, 121300, START, 0, 0 },
-    { 127000, 127300, START, 0, 0 },
-    { 128000, 132000, UP, 0, -127 },
-    /* HUD element check: the game's own PS2 cheats (health/armour/money, weapon set 1, two wanted stars),
-       then R2 to the next weapon, so ammo, armour and the wanted level are drawn and their places logged */
-    /* health, armour, money */
-    { 133000u, 133150u, 1u << 11, 0, 0 },
-    { 133300u, 133450u, 1u << 9, 0, 0 },
-    { 133600u, 133750u, 1u << 10, 0, 0 },
-    { 133900u, 134050u, 1u << 14, 0, 0 },
-    { 134200u, 134350u, 1u << 7, 0, 0 },
-    { 134500u, 134650u, 1u << 6, 0, 0 },
-    { 134800u, 134950u, 1u << 5, 0, 0 },
-    { 135100u, 135250u, 1u << 4, 0, 0 },
-    { 135400u, 135550u, 1u << 7, 0, 0 },
-    { 135700u, 135850u, 1u << 6, 0, 0 },
-    { 136000u, 136150u, 1u << 5, 0, 0 },
-    { 136300u, 136450u, 1u << 4, 0, 0 },
-    /* weapon set 1 */
-    { 137600u, 137750u, 1u << 11, 0, 0 },
-    { 137900u, 138050u, 1u << 9, 0, 0 },
-    { 138200u, 138350u, 1u << 10, 0, 0 },
-    { 138500u, 138650u, 1u << 9, 0, 0 },
-    { 138800u, 138950u, 1u << 7, 0, 0 },
-    { 139100u, 139250u, 1u << 6, 0, 0 },
-    { 139400u, 139550u, 1u << 5, 0, 0 },
-    { 139700u, 139850u, 1u << 4, 0, 0 },
-    { 140000u, 140150u, 1u << 7, 0, 0 },
-    { 140300u, 140450u, 1u << 6, 0, 0 },
-    { 140600u, 140750u, 1u << 5, 0, 0 },
-    { 140900u, 141050u, 1u << 4, 0, 0 },
-    /* wanted level */
-    { 142200u, 142350u, 1u << 11, 0, 0 },
-    { 142500u, 142650u, 1u << 11, 0, 0 },
-    { 142800u, 142950u, 1u << 13, 0, 0 },
-    { 143100u, 143250u, 1u << 9, 0, 0 },
-    { 143400u, 143550u, 1u << 7, 0, 0 },
-    { 143700u, 143850u, 1u << 5, 0, 0 },
-    { 144000u, 144150u, 1u << 7, 0, 0 },
-    { 144300u, 144450u, 1u << 5, 0, 0 },
-    { 144600u, 144750u, 1u << 7, 0, 0 },
-    { 144900u, 145050u, 1u << 5, 0, 0 },
-    /* next weapon */
-    { 146200u, 146350u, 1u << 9, 0, 0 },
+    /* The waypoint driver takes over at 58.1 seconds. */
 };
 #undef SKIP_PROMPT_AT
 #endif
@@ -120,17 +68,80 @@ uint16_t hle_dev_pad(uint8_t sticks[4])
             left_y = events[i].left_y;
         }
     }
-    /* Soak after the checks (150 s to 30 min): sprint 22 s, turn 3 s, run 5 s, repeat - keeps the city streaming. */
-    if (now_ms >= 150000u && now_ms < 1800000u) {
-        const uint32_t phase = (now_ms - 150000u) % 30000u;
-        buttons = UP | (phase < 22000u ? CROSS : 0u);
-        left_x = phase >= 22000u && phase < 25000u ? ((now_ms / 30000u) & 1u ? 110 : -110) : 0;
-        left_y = -110;
+    /* Keep the measured route on the open north/south street rather than walking
+       into the roofed yard to the east or the closed alley to the west.
+       Read the camera basis to steer toward world-space waypoints using only
+       ordinary stick input. No player, health or world state is changed. */
+    if (now_ms >= 58100u) {
+        static unsigned waypoint;
+        static const float points[][2] = {
+            {2268.0f, -1262.0f}, {2268.0f, -1175.0f},
+            {2268.0f, -1120.0f},
+            {2268.0f, -1175.0f}
+        };
+        const uint32_t ped = gw(0x0070A260u);
+        const uint32_t model = ped ? gw(ped + 0x14u) : 0;
+        /* The active-camera global is cleared between draws; retain the renderer camera. */
+        const uint32_t camera = w3d_cam.camera;
+        buttons = 0; left_x = 0; left_y = 0;
+        if (model && camera) {
+            float p[3], basis[16];
+            memcpy(p, gptr(model + 0x30u, sizeof p), sizeof p);
+            memcpy(basis, gptr(camera + 0x20u, sizeof basis), sizeof basis);
+            float dx = points[waypoint][0] - p[0];
+            float dy = points[waypoint][1] - p[1];
+            if (dx*dx + dy*dy < 16.0f) {
+                waypoint = waypoint < 3u ? waypoint + 1u : 2u;
+                dx = points[waypoint][0] - p[0];
+                dy = points[waypoint][1] - p[1];
+                LOG("3DS route waypoint: %u at %.1f,%.1f\n", waypoint, p[0], p[1]);
+            }
+            const float distance = sqrtf(dx*dx + dy*dy);
+            /* Driver X includes half of depth (clip X = 2*X - Z). */
+            const float right_x = 2.0f*basis[0] - basis[2];
+            const float right_y = 2.0f*basis[4] - basis[6];
+            const float right_length = sqrtf(right_x*right_x + right_y*right_y);
+            const float forward_length = sqrtf(basis[2]*basis[2] + basis[6]*basis[6]);
+            if (isfinite(distance) && distance > 0.01f &&
+                right_length > 0.01f && forward_length > 0.01f) {
+                float x = (dx*right_x + dy*right_y) / (distance*right_length);
+                float y = -(dx*basis[2] + dy*basis[6]) / (distance*forward_length);
+                x = fmaxf(-1.0f, fminf(1.0f, x));
+                y = fmaxf(-1.0f, fminf(1.0f, y));
+                left_x = (int8_t)(x * 127.0f);
+                left_y = (int8_t)(y * 127.0f);
+                buttons = CROSS;
+                /* Retreat from an obstruction instead of repeatedly pushing into it. */
+                static float last_x, last_y;
+                static uint32_t moved_at;
+                const float mx = p[0] - last_x, my = p[1] - last_y;
+                if (!moved_at || mx*mx + my*my > 1.0f) {
+                    last_x = p[0]; last_y = p[1]; moved_at = now_ms;
+                } else if (now_ms - moved_at >= 2000u) {
+                    buttons |= SQUARE;
+                    waypoint = waypoint == 2u ? 3u : 2u;
+                    moved_at = now_ms;
+                    last_x = p[0]; last_y = p[1];
+                    LOG("3DS route obstacle: reverse toward waypoint %u at %.1f,%.1f\n",
+                        waypoint, p[0], p[1]);
+                }
+            }
+        }
     }
-
     static uint16_t previous_buttons = 0xFFFFu;
     static int8_t previous_x = 0x7F;
     static int8_t previous_y = 0x7F;
+    /* The path between input changes: position and facing once a second while the route runs. */
+    static uint32_t next_track_ms = 46000u;
+    if (now_ms >= next_track_ms && now_ms < 420000u) {
+        next_track_ms = now_ms - now_ms % 1000u + 1000u;
+        const uint32_t ped = gw(0x0070A260u);
+        const uint32_t model = ped ? gw(ped + 0x14u) : 0;
+        float m[16] = {0};
+        if (model) memcpy(m, gptr(model, sizeof m), sizeof m);
+        LOG("3DS route track: vtime %.1f s pos=%.1f,%.1f,%.1f facing=%.2f,%.2f\n",
+            (double)hle_vtime / EE_HZ, m[12], m[13], m[14], m[4], m[5]);
+    }
     if (buttons != previous_buttons || left_x != previous_x || left_y != previous_y) {
         LOG("3DS scripted pad: vtime %.3f s mask=%04x left=%02x,%02x\n",
             (double)hle_vtime / EE_HZ, buttons, (uint8_t)(left_x + 0x80), (uint8_t)(left_y + 0x80));

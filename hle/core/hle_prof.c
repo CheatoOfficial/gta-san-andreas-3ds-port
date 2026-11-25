@@ -32,6 +32,14 @@ static inline uint64_t pz_now(void)            /* 32-bit us extended to 64 bits 
     return pz_hi | t;
 }
 #define PZ_CLOCK_NAME "sceKernelGetSystemTimeLow"
+#elif defined(HLE_3DS)
+#include <3ds.h>
+#define PZ_TPS ((uint64_t)SYSCLOCK_ARM11)
+/* Keep native ticks throughout the profiler. Converting every zone event through
+   newlib clock_gettime adds software divisions to this very hot path. Reports
+   and prof.bin already carry the clock frequency and convert only at output. */
+static inline uint64_t pz_now(void) { return svcGetSystemTick(); }
+#define PZ_CLOCK_NAME "svcGetSystemTick"
 #else
 #include <time.h>
 #define PZ_TPS 1000000000ull                   /* host: nanoseconds */
@@ -158,6 +166,12 @@ static const char *pz_name(int z, char *buf, size_t n)
 static uint64_t pz_ms100(uint64_t ticks, uint64_t n) { return n ? ticks * 100000ull / PZ_TPS / n : 0; }
 static uint64_t pz_us10(uint64_t ticks, uint64_t n) { return n ? ticks * 10000000ull / PZ_TPS / n : 0; }   /* 0.1 us */
 static uint64_t pz_us100(uint64_t ticks, uint64_t n) { return n ? ticks * 100000000ull / PZ_TPS / n : 0; } /* 0.01 us */
+/* Multiply before dividing: the ARM11 frequency does not divide 10^9. These
+   inputs are short calibration spans, so the product fits in uint64_t. */
+static uint32_t pz_cal_ns(uint64_t ticks, uint32_t count)
+{
+    return (uint32_t)(ticks * 1000000000ull / PZ_TPS / count);
+}
 #define MS(v) (unsigned long long)((v) / 100), (unsigned long long)((v) % 100)
 #define D1(v) (unsigned long long)((v) / 10), (unsigned long long)((v) % 10)
 
@@ -446,14 +460,14 @@ void hle_pz_init(void)
     uint64_t a = pz_now();
     for (int i = 0; i < 2000; i++) (void)pz_now();
     uint64_t b = pz_now();
-    pz_timer_ns = (uint32_t)((b - a) * (1000000000ull / PZ_TPS) / 2001);
+    pz_timer_ns = pz_cal_ns(b - a, 2001);
     /* an empty zone, 1000 times (tree bookkeeping + 2 reads) */
     pz_last = pz_now();
     hle_pz_on = 1;
     a = pz_now();
     for (int i = 0; i < 1000; i++) { hle_pz_enter(PZ_null); hle_pz_leave(PZ_null); }
     b = pz_now();
-    pz_pair_ns = (uint32_t)((b - a) * (1000000000ull / PZ_TPS) / 1000);
+    pz_pair_ns = pz_cal_ns(b - a, 1000);
     for (int e = 0; e < pz_nedge; e++) pz_edge[e].calls = pz_edge[e].incl = pz_edge[e].self = 0;
     memset(pz_zincl, 0, sizeof pz_zincl);
     memset(pz_tc, 0, sizeof pz_tc);
@@ -472,7 +486,7 @@ void hle_pz_init(void)
         for (int i = 0; i < 9 && good; i++) {
             uint64_t t0 = pz_now();
             good = hle_plat_hw_door(r0) && hle_plat_hw_door(r1);
-            v[i] = (uint32_t)((pz_now() - t0) * (1000000000ull / PZ_TPS) / 2);
+            v[i] = pz_cal_ns(pz_now() - t0, 2);
         }
         for (int i = 1; i < 9; i++)                /* median */
             for (int j = i; j > 0 && v[j - 1] > v[j]; j--) { uint32_t t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }

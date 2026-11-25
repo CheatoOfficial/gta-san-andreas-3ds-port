@@ -54,6 +54,12 @@ void w3d_citro3d_lit_cache_config(size_t budget_bytes);
 extern int w3d_citro3d_cache_by_ref;
 extern const W3dC3dVertex *w3d_citro3d_cache_hit;
 void w3d_citro3d_cache_new_frame(void);
+/* cache entry storage (default malloc / free, no flush, pinned for 1 frame): the 3DS backend sets linear memory, a data
+   cache flush after an entry is written, and 2 frames, so hits can be drawn from the entry itself */
+extern void *(*w3d_citro3d_cache_alloc)(size_t);
+extern void (*w3d_citro3d_cache_free)(void *);
+extern void (*w3d_citro3d_cache_flush)(const void *, size_t);
+extern unsigned w3d_citro3d_cache_pin_frames;
 /* static ranges as object-space vertices for the shader's objmode (HLE_3DS_GPU_LIGHT), cached with the lit ranges;
    the static cache stats (hits, misses, hit vertices, miss vertices) since the last call */
 int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[12], const W3dState *state,

@@ -1,5 +1,6 @@
 #include "w3d_citro3d_adapter.h"
 
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
@@ -547,6 +548,9 @@ static void skin_rows(W3dGpuLight *gpu, int nbones, const float bones[8][12])
 #ifndef HLE_3DS_GPU_SKIN
 #define HLE_3DS_GPU_SKIN 1
 #endif
+/* set by hle_w3d.c around a draw straight from a building block of its vertex cache: the block's Ent.gen (its
+   contents never change under one value), so the static cache needs no hash of the bytes; 0 = unknown */
+uint32_t w3d_citro3d_content_version;
 #if !HLE_3DS_LIT_CACHE
 int w3d_citro3d_cache_by_ref;
 const W3dC3dVertex *w3d_citro3d_cache_hit;
@@ -561,6 +565,7 @@ void w3d_citro3d_static_cache_stats(uint64_t out[4]) { memset(out, 0, 4 * sizeof
 typedef struct {
     uintptr_t vertices;
     uint32_t first_vert, count, nprims, vtype, stride, hash, uvbits[3];
+    uint32_t version;                    /* static, versioned: the block's Ent.gen (hash = PRIM offset); else 0 */
     W3dC3dVertex *data;                  /* NULL = empty slot */
     int written;
     uint32_t stamp;
@@ -568,6 +573,8 @@ typedef struct {
     float sum;                           /* the screen_sum contribution of the stored vertices */
     int nbones, skin;                    /* skin: GPU-skinned (bone-independent) data */
     float lo[3], hi[3];                  /* skin: bind-pose bounds for the conservative near screening */
+    float blo[3], bhi[3];                /* not skin: bounds of the stored positions (box_ok: all finite) */
+    int box_ok;
 } LitCacheEntry;
 static LitCacheEntry lit_cache[LIT_CACHE_SLOTS];
 static size_t lit_cache_budget, lit_cache_bytes;
@@ -577,6 +584,13 @@ static uint32_t lc_frame = 1;
 int w3d_citro3d_cache_by_ref;
 const W3dC3dVertex *w3d_citro3d_cache_hit;
 void w3d_citro3d_cache_new_frame(void) { ++lc_frame; }
+/* Where entries live (w3d_citro3d_adapter.h): the 3DS backend puts them in linear memory and draws hits in place,
+   so an entry must also survive the frame the GPU may still be drawing (pin_frames 2). */
+void *(*w3d_citro3d_cache_alloc)(size_t) = malloc;
+void (*w3d_citro3d_cache_free)(void *) = free;
+void (*w3d_citro3d_cache_flush)(const void *, size_t);
+unsigned w3d_citro3d_cache_pin_frames = 1;
+static int lc_pinned(const LitCacheEntry *e) { return (uint32_t)(lc_frame - e->pin) < w3d_citro3d_cache_pin_frames; }
 static uint32_t lit_cache_clock;
 static uint64_t lc_hits, lc_misses, lc_hit_verts, lc_miss_verts, lc_skinned_verts, lc_evicted, lc_nomem;
 static uint64_t lc_static_hits, lc_static_misses, lc_static_hit_verts, lc_static_miss_verts;
@@ -599,21 +613,69 @@ void w3d_citro3d_lit_cache_stats(uint64_t out[7], size_t *bytes)
     if (bytes) *bytes = lit_cache_bytes;
 }
 
+/* profile builds on the 3DS: where lit_range's time goes (hash of a cache lookup, near screening of a hit, the
+   conversion of a miss / uncached range, the rest); read and reset by w3d_citro3d_lit_prof */
+#if defined(HLE_3DS) && HLE_3DS_PROF
+#include <3ds.h>
+static uint64_t lp_ticks[7], lp_calls[7];   /* 4-6: the static path's hash, hit screen, conversion of a miss */
+/* each split timer reads the clock (an SVC, ~1.3 us in Azahar) for 1 call in 8 of its own and counts x 8; calls stay exact */
+static uint8_t lp_samp[7];
+static inline uint64_t lp_start(int k) { return (++lp_samp[k] & 7u) == 0 ? svcGetSystemTick() : 0; }
+#define LP_T0(k) const uint64_t lp_t0 = lp_start(k)
+#define LP_ADD(k, t0) do { if (t0) lp_ticks[k] += (svcGetSystemTick() - (t0)) * 8u; ++lp_calls[k]; } while (0)
+void w3d_citro3d_lit_prof(uint64_t ticks[4], uint64_t calls[4])
+{
+    for (int k = 0; k < 4; ++k) { ticks[k] = lp_ticks[k]; calls[k] = lp_calls[k]; lp_ticks[k] = lp_calls[k] = 0; }
+}
+void w3d_citro3d_static_prof(uint64_t ticks[3], uint64_t calls[3])
+{
+    for (int k = 0; k < 3; ++k) {
+        ticks[k] = lp_ticks[4 + k]; calls[k] = lp_calls[4 + k]; lp_ticks[4 + k] = lp_calls[4 + k] = 0;
+    }
+}
+#else
+#define LP_T0(k) do { } while (0)
+#define LP_ADD(k, t0) do { } while (0)
+#endif
+
+/* FNV-1a style word hash in four interleaved lanes: the ARM11 overlaps the four multiply chains (one lane stalled on
+   every multiply measured 8 ms per busy frame for the lookups). Every byte still takes part.
+   The prime is hidden from the optimiser: as a constant, GCC (-mtune=mpcore) expands each multiply into five
+   shift-adds and stages the words through the stack (~33 instructions per 16 bytes); one MUL each is ~15. Same
+   values. */
 static uint32_t lc_words(uint32_t h, const uint8_t *p, size_t n)
 {
+    uint32_t prime = 0x01000193u;
+    __asm__("" : "+r"(prime));
     size_t i = 0;
+    if (n >= 16) {
+        uint32_t a = h, b = h ^ 0x9E3779B9u, c = h ^ 0x85EBCA77u, d = h ^ 0xC2B2AE3Du;
+        for (; i + 16 <= n; i += 16) {
+            uint32_t w0, w1, w2, w3;
+            memcpy(&w0, p + i, 4);
+            memcpy(&w1, p + i + 4, 4);
+            memcpy(&w2, p + i + 8, 4);
+            memcpy(&w3, p + i + 12, 4);
+            a = (a ^ w0) * prime;
+            b = (b ^ w1) * prime;
+            c = (c ^ w2) * prime;
+            d = (d ^ w3) * prime;
+        }
+        h = a ^ (b << 8 | b >> 24) ^ (c << 16 | c >> 16) ^ (d << 24 | d >> 8);
+    }
     for (; i + 4 <= n; i += 4) {
         uint32_t w;
         memcpy(&w, p + i, 4);
-        h = (h ^ w) * 0x01000193u;
+        h = (h ^ w) * prime;
     }
-    for (; i < n; ++i) h = (h ^ p[i]) * 0x01000193u;
+    for (; i < n; ++i) h = (h ^ p[i]) * prime;
     return h;
 }
 
 static uint32_t lc_slot(const LitCacheEntry *k)
 {
-    uint32_t h = k->hash ^ (uint32_t)k->vertices * 0x9E3779B1u ^ k->first_vert * 0x85EBCA77u ^ k->count * 0xC2B2AE3Du;
+    uint32_t h = k->hash ^ (uint32_t)k->vertices * 0x9E3779B1u ^ k->first_vert * 0x85EBCA77u ^ k->count * 0xC2B2AE3Du ^
+                 k->version * 0x27D4EB2Fu;
     h ^= h >> 15;
     return h & (LIT_CACHE_SLOTS - 1u);
 }
@@ -622,43 +684,80 @@ static int lc_same(const LitCacheEntry *a, const LitCacheEntry *b)
 {
     return a->vertices == b->vertices && a->first_vert == b->first_vert && a->count == b->count &&
            a->nprims == b->nprims && a->vtype == b->vtype && a->stride == b->stride && a->hash == b->hash &&
-           a->nbones == b->nbones &&
+           a->nbones == b->nbones && a->version == b->version &&
            !memcmp(a->uvbits, b->uvbits, sizeof a->uvbits);
 }
 
 static void lc_drop(LitCacheEntry *e)
 {
     if (!e->data) return;
-    free(e->data);
+    w3d_citro3d_cache_free(e->data);
     lit_cache_bytes -= (size_t)e->written * sizeof(W3dC3dVertex);
     e->data = NULL;
     ++lc_evicted;
 }
 
-/* evict the least recently used entries until the cache is below 3/4 of its budget */
+/* evict the least recently used entries until the cache is below 3/4 of its budget. One pass lists the unpinned
+   entries, oldest first; a full scan per eviction cost 2048 slot checks for each of the 25-58 evictions per frame of
+   the b117 Azahar route. Same order as that scan: older stamp first, lower slot first among equal stamps. */
+static uint32_t lc_order[LIT_CACHE_SLOTS];
+static int lc_older_first(const void *pa, const void *pb)
+{
+    const uint32_t a = *(const uint32_t *)pa, b = *(const uint32_t *)pb;
+    const uint32_t age_a = lit_cache_clock - lit_cache[a].stamp, age_b = lit_cache_clock - lit_cache[b].stamp;
+    if (age_a != age_b) return age_a > age_b ? -1 : 1;
+    return a < b ? -1 : 1;
+}
 static void lc_shrink(void)
 {
-    while (lit_cache_bytes > lit_cache_budget / 4u * 3u) {
-        LitCacheEntry *oldest = NULL;
-        for (uint32_t i = 0; i < LIT_CACHE_SLOTS; ++i)
-            if (lit_cache[i].data && lit_cache[i].pin != lc_frame &&
-                (!oldest || (int32_t)(lit_cache[i].stamp - oldest->stamp) < 0)) oldest = &lit_cache[i];
-        if (!oldest) break;
-        lc_drop(oldest);
-    }
+    const size_t target = lit_cache_budget / 4u * 3u;
+    if (lit_cache_bytes <= target) return;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < LIT_CACHE_SLOTS; ++i)
+        if (lit_cache[i].data && !lc_pinned(&lit_cache[i])) lc_order[n++] = i;
+    qsort(lc_order, n, sizeof *lc_order, lc_older_first);
+    for (uint32_t k = 0; k < n && lit_cache_bytes > target; ++k) lc_drop(&lit_cache[lc_order[k]]);
 }
 
-/* the near-plane screening of a stored vertex (lit_emit's, without the decode) */
-static void lc_screen(const float near_row[4], const W3dC3dVertex *v, int n)
+/* the near-plane screening of a stored vertex (lit_emit's, without the decode); a box whose nearest corner is in
+   front of the near plane (the distance is linear) puts every stored position in front, so the loop is skipped */
+static void lc_screen(const float near_row[4], const LitCacheEntry *e)
 {
 #if HLE_3DS_GPU_CLIP
+    if (e->box_ok) {
+        /* the per-vertex sum's order (x, y, z products, then the constant), and a margin larger than the rounding of
+           either sum: the shortcut must never pass a vertex the loop below would put behind the plane */
+        float term[3], magnitude = fabsf(near_row[3]);
+        for (int c = 0; c < 3; ++c) {
+            const float a = near_row[c] * e->blo[c], b = near_row[c] * e->bhi[c];
+            term[c] = a < b ? a : b;
+            magnitude += fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);
+        }
+        const float nearest = term[0] + term[1] + term[2] + near_row[3];
+        if (nearest >= magnitude * (16.0f * FLT_EPSILON)) return;   /* each 4-term sum errs by < 4 eps x magnitude */
+    }
+    const W3dC3dVertex *v = e->data;
+    const int n = e->written;
     for (int i = 0; i < n; ++i) {
         const float near = near_row[0] * v[i].clip[0] + near_row[1] * v[i].clip[1] + near_row[2] * v[i].clip[2] + near_row[3];
         if (!(near >= 0.0f)) { screen_behind = 1; return; }
     }
 #else
-    (void)near_row; (void)v; (void)n;
+    (void)near_row; (void)e;
 #endif
+}
+
+static void lc_bounds(LitCacheEntry *e)
+{
+    e->box_ok = 1;
+    for (int c = 0; c < 3; ++c) { e->blo[c] = INFINITY; e->bhi[c] = -INFINITY; }
+    for (int i = 0; i < e->written; ++i)
+        for (int c = 0; c < 3; ++c) {
+            const float x = e->data[i].clip[c];
+            if (!isfinite(x)) { e->box_ok = 0; return; }
+            if (x < e->blo[c]) e->blo[c] = x;
+            if (x > e->bhi[c]) e->bhi[c] = x;
+        }
 }
 #endif
 
@@ -678,15 +777,27 @@ static int lit_range(const W3dCam *camera, const float world[12], const W3dState
     if (!lit_layout(mesh->vtype, &layout) || layout.size > mesh->stride) return W3D_C3D_ERR_UNSUPPORTED_FORMAT;
     const uint8_t *vertices = verts_override ? verts_override : mesh->verts;
     uint64_t required = 0, consumed = 0;
-    for (uint32_t i = 0; i < nprims; ++i) {
-        uint32_t input_count, output_count;
-        if (!prim_output_count(prim_words[i], &input_count, &output_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
-        consumed += input_count;
-        required += output_count;
-        if (first_vert + consumed > mesh->nverts || required > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
-        if ((prim_words[i] >> 24) == 0x0Bu) break;
+    /* versioned lit block (hle_w3d_lit.c): the cache is looked up before the PRIM walk, as in the static path */
+#if HLE_3DS_LIT_CACHE
+    const uint32_t version = w3d_citro3d_content_version;
+    const int skin_ok = HLE_3DS_GPU_SKIN && gpu && nbones > 0 && bones && layout.weights_count;
+    const int versioned = gpu && (nbones == 0 || skin_ok) && lit_cache_budget && w3d_citro3d_cache_by_ref && version &&
+                          !verts_override && mesh->sub && prim_words >= mesh->sub &&
+                          (size_t)(prim_words - mesh->sub) + nprims <= mesh->nsub;
+#else
+    const int versioned = 0;
+#endif
+    if (!versioned) {
+        for (uint32_t i = 0; i < nprims; ++i) {
+            uint32_t input_count, output_count;
+            if (!prim_output_count(prim_words[i], &input_count, &output_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
+            consumed += input_count;
+            required += output_count;
+            if (first_vert + consumed > mesh->nverts || required > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
+            if ((prim_words[i] >> 24) == 0x0Bu) break;
+        }
+        if (required > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
     }
-    if (required > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
 
     const W3dLitPrepared prepared = lit_prepare(lit_state, lights);
     LitEmit emit = {camera, world, state, &prepared, nbones, bones, &layout, mesh, vertices, gpu != NULL, {0}, 0};
@@ -726,13 +837,12 @@ static int lit_range(const W3dCam *camera, const float world[12], const W3dState
 #if HLE_3DS_LIT_CACHE
     LitCacheEntry key, *slot = NULL;
     if (gpu) gpu->skin = 0;
-    const int skin_ok = HLE_3DS_GPU_SKIN && gpu && nbones > 0 && bones && layout.weights_count;
     if (gpu && nbones > 0 && !skin_ok) lc_skinned_verts += required;
-    if (gpu && (nbones == 0 || skin_ok) && lit_cache_budget && required) {
+    if (gpu && (nbones == 0 || skin_ok) && lit_cache_budget && (versioned || required)) {
         memset(&key, 0, sizeof key);
         key.vertices = (uintptr_t)vertices;
         key.first_vert = first_vert;
-        key.count = (uint32_t)consumed;
+        key.count = (uint32_t)consumed;              /* versioned: 0 (not walked; the generation fixes it) */
         key.nprims = nprims;
         key.vtype = mesh->vtype;
         key.stride = mesh->stride;
@@ -740,36 +850,60 @@ static int lit_range(const W3dCam *camera, const float world[12], const W3dState
         memcpy(&key.uvbits[0], &state->uscale, 4);
         memcpy(&key.uvbits[1], &state->ubase, 4);
         memcpy(&key.uvbits[2], &state->vbase, 4);
-        uint32_t h = lc_words(0x811C9DC5u, vertices + (size_t)first_vert * mesh->stride, (size_t)consumed * mesh->stride);
-        key.hash = lc_words(h, (const uint8_t *)prim_words, (size_t)nprims * 4u);
+        LP_T0(0);
+        if (versioned) {
+            key.version = version;                    /* the lit block's generation (hle_w3d_lit.c lit_convert) */
+            key.hash = (uint32_t)(prim_words - mesh->sub);
+        } else {
+            uint32_t h = lc_words(0x811C9DC5u, vertices + (size_t)first_vert * mesh->stride, (size_t)consumed * mesh->stride);
+            key.hash = lc_words(h, (const uint8_t *)prim_words, (size_t)nprims * 4u);
+        }
+        LP_ADD(0, lp_t0);
         const uint32_t home = lc_slot(&key);
         LitCacheEntry *empty = NULL, *oldest = NULL;
         for (uint32_t k = 0; k < LIT_CACHE_PROBE; ++k) {
             LitCacheEntry *e = &lit_cache[(home + k) & (LIT_CACHE_SLOTS - 1u)];
             if (e->data && lc_same(e, &key)) {
                 if (e->skin ? 0 : nbones > 0) continue;     /* a CPU-skinned entry cannot exist; never serve one */
+                if (versioned && (uint64_t)e->written > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
                 e->stamp = ++lit_cache_clock;
                 if (w3d_citro3d_cache_by_ref) { e->pin = lc_frame; w3d_citro3d_cache_hit = e->data; }
                 else memcpy(output, e->data, (size_t)e->written * sizeof *output);
 #if HLE_3DS_GPU_CLIP
                 screen_sum += e->sum;
 #endif
-                if (e->skin) {
-                    gpu->skin = 1;
-                    skin_rows(gpu, nbones, bones);
-                    skin_screen(emit.near_row, nbones, bones, e->lo, e->hi);
-                } else {
-                    lc_screen(emit.near_row, e->data, e->written);
+                {
+                    LP_T0(1);
+                    if (e->skin) {
+                        gpu->skin = 1;
+                        skin_rows(gpu, nbones, bones);
+                        skin_screen(emit.near_row, nbones, bones, e->lo, e->hi);
+                    } else {
+                        lc_screen(emit.near_row, e);
+                    }
+                    LP_ADD(1, lp_t0);
                 }
                 ++lc_hits;
                 lc_hit_verts += (uint64_t)e->written;
                 return e->written;
             }
             if (!e->data && !empty) empty = e;
-            if (e->data && e->pin != lc_frame && (!oldest || (int32_t)(e->stamp - oldest->stamp) < 0)) oldest = e;
+            if (e->data && !lc_pinned(e) && (!oldest || (int32_t)(e->stamp - oldest->stamp) < 0)) oldest = e;
         }
         slot = empty ? empty : oldest;   /* filled after the conversion below */
         ++lc_misses;
+        if (versioned) {                          /* the PRIM walk the lookup skipped */
+            for (uint32_t i = 0; i < nprims; ++i) {
+                uint32_t input_count, output_count;
+                if (!prim_output_count(prim_words[i], &input_count, &output_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
+                consumed += input_count;
+                required += output_count;
+                if (first_vert + consumed > mesh->nverts || required > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
+                if ((prim_words[i] >> 24) == 0x0Bu) break;
+            }
+            if (required > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
+            if (!required) slot = NULL;           /* (unversioned: such a call skips the cache altogether) */
+        }
         lc_miss_verts += required;
     }
 #if HLE_3DS_GPU_CLIP
@@ -788,6 +922,9 @@ skin_retry:;
 #endif
     int written = 0;
     uint32_t vertex_base = 0;
+#if defined(HLE_3DS) && HLE_3DS_PROF
+    const uint64_t lp_conv0 = lp_start(2);
+#endif
     for (uint32_t i = 0; i < nprims; ++i) {
         const uint32_t word = prim_words[i];
         uint32_t input_count, output_count;
@@ -831,13 +968,14 @@ skin_retry:;
         skin_screen(emit.near_row, nbones, bones, skin_lo, skin_hi);
     }
 #endif
+    LP_ADD(2, lp_conv0);
 #if HLE_3DS_LIT_CACHE
     if (slot && written > 0 && (nbones == 0 || emit.skin)) {
         const size_t bytes = (size_t)written * sizeof(W3dC3dVertex);
         if (bytes <= lit_cache_budget / 8u) {
             lc_drop(slot);
             if (lit_cache_bytes + bytes > lit_cache_budget) lc_shrink();
-            W3dC3dVertex *data = (W3dC3dVertex *)malloc(bytes);
+            W3dC3dVertex *data = (W3dC3dVertex *)w3d_citro3d_cache_alloc(bytes);
             if (data) {
                 *slot = key;
                 slot->data = data;
@@ -851,6 +989,8 @@ skin_retry:;
                 slot->sum = 0.0f;
 #endif
                 memcpy(data, output, bytes);
+                if (w3d_citro3d_cache_flush) w3d_citro3d_cache_flush(data, bytes);
+                if (!emit.skin) lc_bounds(slot); else slot->box_ok = 0;
                 lit_cache_bytes += bytes;
             } else {
                 ++lc_nomem;
@@ -918,21 +1058,37 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
         (mesh->fmt == W3D_FMT_UVF && mesh->stride < sizeof(W3dVF)))
         return W3D_C3D_ERR_ARGUMENT;
     uint64_t need = 0, consumed = 0;
-    for (uint32_t i = 0; i < nprims; ++i) {
-        uint32_t in_count, out_count;
-        if (!prim_output_count(prim_words[i], &in_count, &out_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
-        consumed += in_count;
-        need += out_count;
-        if (first_vert + consumed > mesh->nverts || need > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
-        if ((prim_words[i] >> 24) == 0x0B) break;
+    /* versioned (a vertex-cache block of hle_w3d.c, its generation in w3d_citro3d_content_version): the generation,
+       first vertex, PRIM offset and count fix the PRIM words and so their counts, so a hit is looked up before the
+       PRIM walk, which runs on a miss only. A hit was converted from these same inputs, which passed the walk then;
+       its vertex count is the walk's `need` (the capacity check below the lookup) */
+    const uint32_t version = w3d_citro3d_content_version;
+#if HLE_3DS_LIT_CACHE
+    const int versioned = lit_cache_budget && version && !verts_override && mesh->sub && prim_words >= mesh->sub &&
+                          (size_t)(prim_words - mesh->sub) + nprims <= mesh->nsub && w3d_citro3d_cache_by_ref;
+#else
+    const int versioned = 0;
+    (void)version;
+#endif
+    if (!versioned) {
+        for (uint32_t i = 0; i < nprims; ++i) {
+            uint32_t in_count, out_count;
+            if (!prim_output_count(prim_words[i], &in_count, &out_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
+            consumed += in_count;
+            need += out_count;
+            if (first_vert + consumed > mesh->nverts || need > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
+            if ((prim_words[i] >> 24) == 0x0B) break;
+        }
+        if (need > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
     }
-    if (need > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
     const uint8_t *verts = verts_override ? verts_override : mesh->verts;
     w3d_citro3d_cache_hit = NULL;
 
-    /* the batch's uniforms: camera x world, the material step of apply_simple_light */
-    memset(gpu, 0, sizeof *gpu);
+    /* the batch's uniforms: camera x world, the material step of apply_simple_light. Only what set_lit_uniforms
+       (hle_3ds_gfx.c) reads for mode 1 is written (it was a 660-byte clear per call): mode, skin, world, proj,
+       post_mul, post_add */
     gpu->mode = 1;
+    gpu->skin = 0;
     memcpy(gpu->world, world, sizeof gpu->world);
     memcpy(gpu->proj, camera->proj, sizeof gpu->proj);
     if (state->light && !HLE_3DS_LIGHTING_DEBUG) {
@@ -940,6 +1096,7 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
         for (int c = 0; c < 3; ++c) gpu->post_add[c] = (float)color_component(state->lemis, c) * (1.0f / 255.0f);
     } else {
         for (int c = 0; c < 4; ++c) gpu->post_mul[c] = 1.0f;
+        for (int c = 0; c < 3; ++c) gpu->post_add[c] = 0.0f;
     }
     float near_row[4];
     {
@@ -953,11 +1110,11 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
 
 #if HLE_3DS_LIT_CACHE
     LitCacheEntry key, *slot = NULL;
-    if (lit_cache_budget && need) {
+    if (lit_cache_budget && (versioned || need)) {
         memset(&key, 0, sizeof key);
         key.vertices = (uintptr_t)verts;
         key.first_vert = first_vert;
-        key.count = (uint32_t)consumed;
+        key.count = (uint32_t)consumed;              /* versioned: 0 (not walked; the generation fixes it) */
         key.nprims = nprims;
         key.vtype = 0x40000000u | (uint32_t)mesh->fmt;     /* static data: never equal to a lit vertex type */
         key.stride = mesh->stride;
@@ -965,29 +1122,55 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
         memcpy(&key.uvbits[0], &state->uscale, 4);
         memcpy(&key.uvbits[1], &state->ubase, 4);
         memcpy(&key.uvbits[2], &state->vbase, 4);
-        uint32_t h = lc_words(0x811C9DC5u, verts + (size_t)first_vert * mesh->stride, (size_t)consumed * mesh->stride);
-        key.hash = lc_words(h, (const uint8_t *)prim_words, (size_t)nprims * 4u);
+        LP_T0(4);
+        if (versioned) {
+            /* the block's generation stands for its vertex and PRIM words; its own key space (vtype bit 8) */
+            key.vtype |= 0x100u;
+            key.version = version;
+            key.hash = (uint32_t)(prim_words - mesh->sub);
+        } else {
+            uint32_t h = lc_words(0x811C9DC5u, verts + (size_t)first_vert * mesh->stride, (size_t)consumed * mesh->stride);
+            key.hash = lc_words(h, (const uint8_t *)prim_words, (size_t)nprims * 4u);
+        }
+        LP_ADD(4, lp_t0);
         const uint32_t home = lc_slot(&key);
         LitCacheEntry *empty = NULL, *oldest = NULL;
         for (uint32_t k = 0; k < LIT_CACHE_PROBE; ++k) {
             LitCacheEntry *e = &lit_cache[(home + k) & (LIT_CACHE_SLOTS - 1u)];
             if (e->data && lc_same(e, &key)) {
+                if (versioned && (uint64_t)e->written > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
                 e->stamp = ++lit_cache_clock;
                 if (w3d_citro3d_cache_by_ref) { e->pin = lc_frame; w3d_citro3d_cache_hit = e->data; }
                 else memcpy(output, e->data, (size_t)e->written * sizeof *output);
 #if HLE_3DS_GPU_CLIP
                 screen_sum += e->sum;
 #endif
-                lc_screen(near_row, e->data, e->written);
+                {
+                    LP_T0(5);
+                    lc_screen(near_row, e);
+                    LP_ADD(5, lp_t0);
+                }
                 ++lc_static_hits;
                 lc_static_hit_verts += (uint64_t)e->written;
                 return e->written;
             }
             if (!e->data && !empty) empty = e;
-            if (e->data && e->pin != lc_frame && (!oldest || (int32_t)(e->stamp - oldest->stamp) < 0)) oldest = e;
+            if (e->data && !lc_pinned(e) && (!oldest || (int32_t)(e->stamp - oldest->stamp) < 0)) oldest = e;
         }
         slot = empty ? empty : oldest;
         ++lc_static_misses;
+        if (versioned) {                          /* the PRIM walk the lookup skipped */
+            for (uint32_t i = 0; i < nprims; ++i) {
+                uint32_t in_count, out_count;
+                if (!prim_output_count(prim_words[i], &in_count, &out_count)) return W3D_C3D_ERR_UNSUPPORTED_PRIM;
+                consumed += in_count;
+                need += out_count;
+                if (first_vert + consumed > mesh->nverts || need > INT_MAX) return W3D_C3D_ERR_ARGUMENT;
+                if ((prim_words[i] >> 24) == 0x0B) break;
+            }
+            if (need > (uint64_t)output_capacity) return W3D_C3D_ERR_CAPACITY;
+            if (!need) slot = NULL;               /* (unversioned: such a call skips the cache altogether) */
+        }
         lc_static_miss_verts += need;
     }
 #if HLE_3DS_GPU_CLIP
@@ -995,6 +1178,7 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
 #endif
 #endif
 
+    LP_T0(6);
     uint32_t at = 0;
     int written = 0;
     for (uint32_t i = 0; i < nprims; ++i) {
@@ -1030,13 +1214,14 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
         }
         at += in_count;
     }
+    LP_ADD(6, lp_t0);
 #if HLE_3DS_LIT_CACHE
     if (slot && written > 0) {
         const size_t bytes = (size_t)written * sizeof(W3dC3dVertex);
         if (bytes <= lit_cache_budget / 8u) {
             lc_drop(slot);
             if (lit_cache_bytes + bytes > lit_cache_budget) lc_shrink();
-            W3dC3dVertex *data = (W3dC3dVertex *)malloc(bytes);
+            W3dC3dVertex *data = (W3dC3dVertex *)w3d_citro3d_cache_alloc(bytes);
             if (data) {
                 *slot = key;
                 slot->data = data;
@@ -1046,6 +1231,8 @@ int w3d_citro3d_convert_mesh_range_gpu(const W3dCam *camera, const float world[1
                 slot->sum = screen_sum - sum_before;
 #endif
                 memcpy(data, output, bytes);
+                if (w3d_citro3d_cache_flush) w3d_citro3d_cache_flush(data, bytes);
+                lc_bounds(slot);
                 lit_cache_bytes += bytes;
             } else {
                 ++lc_nomem;

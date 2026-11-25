@@ -14,7 +14,8 @@
 typedef struct {
     const char *name;
     unsigned compact, frame_vertices, temp_vertices, batches, overlay_vertices, overlay_batches;
-    unsigned texture_slots, texture_bytes, decode_bytes, static_budget, min_heap;
+    unsigned texture_slots, texture_bytes, decode_bytes, static_budget, min_heap, world_cache_kb;
+    unsigned lit_cache_kb;                      /* GPU-lit / GPU-static conversion cache (HLE_3DS_GPU_LIGHT), normal heap */
 } Hle3dsProfile;
 extern const Hle3dsProfile *hle_3ds_active_profile;
 extern int hle_3ds_extra_controls;

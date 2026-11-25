@@ -22,6 +22,16 @@ u32 __ctru_linear_heap_size = HLE_3DS_LINEAR_HEAP_BYTES;
 
 #define HLE_3DS_ROOT "sdmc:/3ds/ps2rc-sa/"
 
+static void log_heap(const char *stage)
+{
+    struct mallinfo m = mallinfo();
+    LOG("3DS heap %s: arena_KiB=%lu used_KiB=%lu free_bins_KiB=%lu linear_free_KiB=%lu\n", stage,
+        (unsigned long)((unsigned)m.arena / 1024u),
+        (unsigned long)((unsigned)m.uordblks / 1024u),
+        (unsigned long)((unsigned)m.fordblks / 1024u),
+        (unsigned long)(linearSpaceFree() / 1024u));
+}
+
 static void wait_start(void)
 {
     for (;;) {
@@ -38,6 +48,9 @@ static int load_elf_data(const char *path, uint32_t *entry)
 {
     FILE *file = fopen(path, "rb");
     if (!file) { printf("Cannot open %s\n", path); return 0; }
+    /* Unbuffered: newlib then reads each request straight into the destination in one FS call. Buffered, its 1 KiB
+       FILE buffer split the 5.6 MiB segment into ~5,500 SD reads. */
+    setvbuf(file, NULL, _IONBF, 0);
     uint8_t eh[52];
     if (fread(eh, 1, sizeof(eh), file) != sizeof(eh) || memcmp(eh, "\x7f" "ELF", 4) ||
         eh[4] != 1 || eh[5] != 1) {
@@ -114,6 +127,20 @@ int main(void)
     LOG("3DS resources: old_profile=%u new_hardware=%u heap_KiB=%lu linear_KiB=%lu\n",
         (unsigned)HLE_3DS_COMPACT, (unsigned)is_new,
         (unsigned long)(envGetHeapSize() / 1024u), (unsigned long)(envGetLinearHeapSize() / 1024u));
+    {
+        /* What the launch granted. Luma PM sets the commit limit from the exheader's Old-3DS SystemMode only when the
+           New-3DS mode is Legacy or the launcher forces it; b116 (New mode 124MB) inherited a 64 MiB limit on hardware. */
+        Handle limit = 0;
+        s64 total = 0;
+        ResourceLimitType kind = RESLIMIT_COMMIT;
+        if (R_SUCCEEDED(svcGetResourceLimit(&limit, CUR_PROCESS_HANDLE))) {
+            svcGetResourceLimitLimitValues(&total, limit, &kind, 1);
+            svcCloseHandle(limit);
+        }
+        LOG("3DS memory grant: commit_limit_KiB=%lu application_region_KiB=%lu APPMEMTYPE=%lu APPMEMALLOC_KiB=%lu\n",
+            (unsigned long)(total / 1024), (unsigned long)(osGetMemRegionSize(MEMREGION_APPLICATION) / 1024u),
+            (unsigned long)*(vu32 *)0x1FF80030, (unsigned long)(*(vu32 *)0x1FF80040 / 1024u));
+    }
     if (envGetHeapSize() < hle_3ds_active_profile->min_heap) {
         printf("FATAL: insufficient normal heap for guest RAM and runtime\n");
         printf("Try a homebrew launch with a larger application memory allowance.\n");
@@ -136,6 +163,7 @@ int main(void)
         gfxExit();
         return 1;
     }
+    log_heap("after graphics");
     hle_3ds_gfx_present();
 
     hle_ram = memalign(64, HLE_RAM_SIZE);
@@ -147,6 +175,7 @@ int main(void)
         gfxExit();
         return 1;
     }
+    log_heap("after guest RAM");
     memset(hle_ram, 0, HLE_RAM_SIZE);
     hle_ram_end = HLE_PACK_RAM_END_PSP;
     if (hle_ram_end > HLE_RAM_SIZE) hle_ram_end = HLE_RAM_SIZE;
@@ -159,7 +188,10 @@ int main(void)
     snprintf(meta_path, sizeof(meta_path), "%siso_meta.bin", HLE_3DS_ROOT);
     uint32_t entry = 0;
     printf("Loading %s\n", HLE_PACK_BOOT_ELF);
-    if (!load_elf_data(elf_path, &entry)) {
+    const u64 elf_t0 = svcGetSystemTick();
+    const int elf_ok = load_elf_data(elf_path, &entry);
+    LOG("boot ELF read from SD in %lu ms\n", (unsigned long)((svcGetSystemTick() - elf_t0) / (SYSCLOCK_ARM11 / 1000u)));
+    if (!elf_ok) {
         printf("FATAL: game ELF load failed\n");
         hle_plat_log_flush();
         wait_start();
@@ -189,7 +221,9 @@ int main(void)
     hle_pz_opt_on = 1; hle_pz_opt_summary_s = 20;
 #endif
     hle_pz_init();
+    log_heap("before boot init");
     hle_boot_init(entry);
+    log_heap("before scheduler");
     if (!is_new) {
         int cpp_ready = hle_3ds_cpp_init();
         LOG("Circle Pad Pro: optional IR driver %s; physical input unverified\n", cpp_ready ? "ready" : "unavailable (modifier controls retained)");

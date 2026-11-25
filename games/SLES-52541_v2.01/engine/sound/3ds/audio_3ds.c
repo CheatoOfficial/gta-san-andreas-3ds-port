@@ -3,14 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include "audio_3ds.h"
+#include "audio_3ds_packet.h"
 #include "hle.h"
+#include "hle_cfg.h"
 #include "spu2_lite.h"
 
 #define AUDIO_3DS_CHANNEL 0
 /* The audio model renders one sound-driver update at a time (often a whole frame of game time in one burst), so the
    queue must hold a burst: 96 x 256 frames = 0.5 s (96 KiB linear). 16 buffers dropped about half the audio. */
 #define AUDIO_3DS_BUFFERS 96
-#define AUDIO_3DS_FRAMES  256
 
 struct Audio3ds {
     SndDrv driver;
@@ -18,6 +19,7 @@ struct Audio3ds {
     uint8_t *ram;
     int16_t *pcm;
     ndspWaveBuf wave[AUDIO_3DS_BUFFERS];
+    Audio3dsPacket packet;
     uint64_t last_us;
     uint64_t queued_frames;
     uint64_t dropped_frames;
@@ -57,6 +59,31 @@ static int disc_read(void *user, const char *path, uint32_t offset, void *dst, u
     return SNDD_IO_OK;
 }
 
+/* The driver advances in 64-frame chunks, split further at SPU timer edges.
+   One wave buffer per chunk shrank the nominal 0.5 s queue to about 0.1 s. */
+static int ndsp_submit(void *user, const int16_t *stereo48, uint32_t frames)
+{
+    Audio3ds *a = (Audio3ds *)user;
+    int slot = -1;
+    for (int i = 0; i < AUDIO_3DS_BUFFERS; ++i) {
+        if (a->wave[i].status == NDSP_WBUF_FREE || a->wave[i].status == NDSP_WBUF_DONE) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) return 0;
+    ndspWaveBuf *wb = &a->wave[slot];
+    int16_t *dst = a->pcm + (size_t)slot * AUDIO_3DS_FRAMES * 2;
+    memcpy(dst, stereo48, (size_t)frames * 4);
+    DSP_FlushDataCache(dst, frames * 4);
+    memset(wb, 0, sizeof *wb);
+    wb->data_pcm16 = dst;
+    wb->nsamples = frames; /* stereo frames, not interleaved halfwords */
+    ndspChnWaveBufAdd(AUDIO_3DS_CHANNEL, wb);
+    a->queued_frames += frames;
+    return 1;
+}
+
 static void ndsp_sink(void *user, const int16_t *stereo48, uint32_t frames)
 {
     Audio3ds *a = (Audio3ds *)user;
@@ -64,32 +91,7 @@ static void ndsp_sink(void *user, const int16_t *stereo48, uint32_t frames)
         a->dropped_frames += frames;
         return;
     }
-    uint32_t pos = 0;
-    while (pos < frames) {
-        int slot = -1;
-        for (int i = 0; i < AUDIO_3DS_BUFFERS; ++i) {
-            if (a->wave[i].status == NDSP_WBUF_FREE || a->wave[i].status == NDSP_WBUF_DONE) {
-                slot = i;
-                break;
-            }
-        }
-        if (slot < 0) {
-            a->dropped_frames += frames - pos;
-            return;
-        }
-        uint32_t n = frames - pos;
-        if (n > AUDIO_3DS_FRAMES) n = AUDIO_3DS_FRAMES;
-        ndspWaveBuf *wb = &a->wave[slot];
-        int16_t *dst = a->pcm + (size_t)slot * AUDIO_3DS_FRAMES * 2;
-        memcpy(dst, stereo48 + (size_t)pos * 2, (size_t)n * 4);
-        DSP_FlushDataCache(dst, n * 4);
-        memset(wb, 0, sizeof *wb);
-        wb->data_pcm16 = dst;
-        wb->nsamples = n; /* sample frames per channel (libctru's streaming example uses frames for stereo PCM16); hardware playback unverified */
-        ndspChnWaveBufAdd(AUDIO_3DS_CHANNEL, wb);
-        a->queued_frames += n;
-        pos += n;
-    }
+    a->dropped_frames += audio_3ds_packet_push(&a->packet, stereo48, frames, ndsp_submit, a);
     /* every ~10 s of produced audio: how much reached NDSP (diagnostics; the totals are also logged at exit) */
     const uint64_t produced = a->queued_frames + a->dropped_frames;
     if (produced / (10u * SPU2_RATE) != a->reported_blocks) {
@@ -97,10 +99,12 @@ static void ndsp_sink(void *user, const int16_t *stereo48, uint32_t frames)
         unsigned st[4] = {0, 0, 0, 0};
         for (int i = 0; i < AUDIO_3DS_BUFFERS; ++i) st[a->wave[i].status & 3u]++;
         if (a->log) a->log(a->log_user, 0, "NDSP audio: queued %llu frames, dropped %llu frames; at %llu ms system time, "
-                           "channel playing %d, buffers free/queued/playing/done %u/%u/%u/%u",
+                           "channel playing %d, buffers free/queued/playing/done %u/%u/%u/%u, peak sounding voices %u "
+                           "(mixed at most %u)",
                            (unsigned long long)a->queued_frames, (unsigned long long)a->dropped_frames,
                            (unsigned long long)(svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000u)),
-                           (int)ndspChnIsPlaying(AUDIO_3DS_CHANNEL), st[0], st[1], st[2], st[3]);
+                           (int)ndspChnIsPlaying(AUDIO_3DS_CHANNEL), st[0], st[1], st[2], st[3],
+                           (unsigned)a->spu.peak_voices, (unsigned)a->spu.mix_limit);
     }
 }
 
@@ -141,6 +145,15 @@ Audio3ds *audio_3ds_create(void (*log)(void *user, int level, const char *fmt, .
     }
 
     spu2_init(&a->spu, a->ram);
+    /* audio_voices=N (ps2rc.cfg, the PSP's key): only the N loudest sounding voices are interpolated and summed; the
+       others advance exactly (envelope, position, flags, IRQ), so the IOP model sees no difference. The console mixes
+       in software on the game thread (b105 hardware profile: hle.audio 4.9 ms per iteration, 1.4 in state-only Azahar).
+       Default 24 of 48 (the PSP uses 16); 0 = mix every voice. */
+    {
+        const char *v = hle_cfg_get("audio_voices");
+        int n = v ? atoi(v) : 24;
+        a->spu.mix_limit = n <= 0 ? 0u : n > SPU2_VOICES ? (uint32_t)SPU2_VOICES : (uint32_t)n;
+    }
     /* Azahar currently cannot provide NDSP. Preserve IOP-visible voice timing and
        registers without spending emulator time decoding/mixing samples that cannot
        be heard. A New 3DS with NDSP keeps the complete audio path. */
@@ -163,7 +176,7 @@ Audio3ds *audio_3ds_create(void (*log)(void *user, int level, const char *fmt, .
     spu2_bind_sndd(&a->spu, &cfg.spu, &a->driver, 1);
     sndd_init(&a->driver, &cfg);
     if (a->log) a->log(a->log_user, 1, a->ndsp_ready ?
-                       "PS2 IOP audio model connected to NDSP at %u Hz" :
+                       "PS2 IOP audio model connected to NDSP at %u Hz (packed 256-frame buffers)" :
                        "PS2 IOP audio model initialized without PCM output", SPU2_RATE);
     return a;
 
@@ -199,10 +212,11 @@ void audio_3ds_report(Audio3ds *a)
 {
     if (!a || !a->log) return;
     a->log(a->log_user, 1,
-           "NDSP audio: mode %s, queued %llu frames, dropped %llu frames, disc read errors %llu",
+           "NDSP audio: mode %s, queued %llu frames, dropped %llu frames, disc read errors %llu, voices mixed at most %u "
+           "(audio_voices, 0 = all), peak sounding %u",
            a->state_only ? "state-only" : (a->ndsp_ready ? "output" : "unavailable"),
            (unsigned long long)a->queued_frames, (unsigned long long)a->dropped_frames,
-           (unsigned long long)a->disc_errors);
+           (unsigned long long)a->disc_errors, (unsigned)a->spu.mix_limit, (unsigned)a->spu.peak_voices);
 }
 
 void audio_3ds_destroy(Audio3ds *a)

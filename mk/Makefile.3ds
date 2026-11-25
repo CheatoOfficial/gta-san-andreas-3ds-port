@@ -24,6 +24,13 @@ GEN_O        := $(patsubst gen/%.c,obj/gen/%.o,$(GEN_C))
 HLE_O        := $(patsubst hle/%.c,obj/hle/%.o,$(HLE_C))
 HLE_AS_O     := $(patsubst hle/%.S,obj/hle/%.o,$(HLE_S))
 SHADER_O     := obj/hle/vshader.shbin.o
+SHADER_SRC   := hle/vshader.v.pica
+ifneq ($(findstring -DHLE_3DS_FLAT_SHADER=1,$(HLE_DEFS)),)
+SHADER_SRC   := hle/vshader_flat.v.pica
+endif
+ifneq ($(findstring -DHLE_3DS_FLAT_SHADER=2,$(HLE_DEFS)),)
+SHADER_SRC   := hle/vshader_safe.v.pica
+endif
 OFILES       := $(GEN_O) $(HLE_O) $(HLE_AS_O) $(SHADER_O)
 
 ARCH         := -mword-relocations -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -56,7 +63,7 @@ obj/hle/%.o: hle/%.S $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-obj/hle/vshader.shbin.o: hle/vshader.v.pica
+obj/hle/vshader.shbin.o: $(SHADER_SRC) $(firstword $(MAKEFILE_LIST))
 	@mkdir -p $(@D)
 	picasso -o hle/vshader.shbin $<
 	bin2s -a 4 -H hle/vshader_shbin.h hle/vshader.shbin > obj/hle/vshader.s

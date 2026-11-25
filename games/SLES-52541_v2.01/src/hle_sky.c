@@ -63,6 +63,8 @@ static inline uint32_t now_us(void)
 {
 #ifdef HLE_PSP
     return sceKernelGetSystemTimeLow();
+#elif defined(HLE_3DS)
+    return w3d_plat_us();           /* the tick clock: newlib's clock_gettime divides in software (~50 calls a frame) */
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);

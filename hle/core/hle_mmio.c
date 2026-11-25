@@ -67,9 +67,16 @@ static int chan_of(uint32_t off)
 static uint32_t timer_count(int t)
 {
     uint32_t mode = R(t * 0x800 + 0x10);
-    static const uint32_t div[4] = {1, 16, 256, 9372};
-    uint64_t bus = hle_vtime / 2;
-    return (uint32_t)(((bus - timer_base[t]) / div[mode & 3]) & 0xFFFF);
+    uint64_t ticks = hle_vtime / 2 - timer_base[t];
+    /* dividers 1 / 16 / 256 / 9372: the power-of-two ones as shifts (a 64-bit division is a library call on ARM
+       and the MIPS PSP) */
+    switch (mode & 3) {
+    case 0: break;
+    case 1: ticks >>= 4; break;
+    case 2: ticks >>= 8; break;
+    default: ticks /= 9372u; break;
+    }
+    return (uint32_t)(ticks & 0xFFFF);
 }
 
 static int timer_of(uint32_t off)

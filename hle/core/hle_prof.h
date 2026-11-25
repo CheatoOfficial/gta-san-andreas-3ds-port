@@ -8,7 +8,7 @@
  *   - sampled zones (PZF_SAMPLE): hot short paths, timed on 1 call in N only and kept OUT of the tree (their time stays
  *     in the caller's self; they get their own table: calls, us per call, estimated ms per iteration).
  * Clock: sceKernelGetSystemTimeLow on the PSP (1 us, a syscall - its cost is measured at start and printed), the host
- * monotonic clock in ns. Output: a summary every prof_summary seconds and the final tables in the log, an optional
+ * monotonic clock in ns, or native ARM11 ticks on the 3DS. Output: a summary every prof_summary seconds and the final tables in the log, an optional
  * binary per-iteration capture (prof.bin, tests/phase6psp/prof_bin.py). Hardware counters (PSP only, prof_hw >= 1)
  * come through the platform (src/hle/psp/hle_prof_psp.c, ps2rc_exc.prx). Off unless enabled (ps2rc.cfg prof=1 / host
  * --prof); profiling never charges virtual time, so the guest runs exactly as without it.

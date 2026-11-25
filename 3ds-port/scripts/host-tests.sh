@@ -19,6 +19,16 @@ run() { # name, sources...
 }
 run pad_map        -I"$T/stubs" "$T/pad3ds_main.c" "$REPO/hle/3ds/hle_3ds_padmap.c"
 run cpp_protocol   "$T/cpp_3ds_main.c"
+run audio_packets -I"$REPO/games/SLES-52541_v2.01/engine/sound/3ds" "$T/audio_3ds_packet_main.c"
+run clock_exact "$T/clock_3ds_main.c"
+run profiler_clock -O2 -fwhole-program -DHLE_3DS \
+    -I"$T/prof_clock_stubs" -I"$REPO/hle/core" -I"$REPO/runtime" "$T/prof_clock_3ds_main.c"
+HLE_PROF_TEST_OUT="$OUT/synthetic-prof.bin" run profiler_capture -O2 -fwhole-program -DHLE_3DS \
+    -I"$T/prof_clock_stubs" -I"$REPO/hle/core" -I"$REPO/runtime" "$T/profiler_capture_3ds_main.c"
+run frame_matrix -O2 -fwhole-program -DHLE_3DS -I"$REPO/hle/core" -I"$REPO/runtime" "$T/frame_ltm_3ds_main.c"
+run spu2_mix_limit -I"$REPO/audio" "$T/spu2_mix_limit_main.c" "$REPO/audio/spu2_lite.c"
+run spu2_voice_selection -I"$REPO/audio" "$T/spu2_voice_selection_main.c"
+run spu2_adpcm -O2 -fno-strict-aliasing -I"$REPO/audio" "$T/spu2_adpcm_main.c" "$REPO/audio/spu2_lite.c"
 run cpp_transport -I"$T/cpp_stubs" "$T/cpp_transport_3ds_main.c" "$REPO/hle/3ds/hle_3ds_cpp.c"
 run profile_plan -DHLE_3DS_AUTO_MODEL=1 "$T/profile_3ds_main.c"
 run heap_startup -DHLE_3DS_AUTO_MODEL=1 -I"$T/3ds_heap_stubs" "$T/heap_3ds_main.c" "$REPO/hle/3ds/hle_3ds_heaps.c"
@@ -40,4 +50,13 @@ run backend_budget -DHLE_3DS_OLD_MODEL=1 -DW3D_C3D_STATIC_VERT_BUDGET=3 -I"$T/3d
                    "$T/backend_3ds_budget_main.c" "$R/3ds/w3d_citro3d_backend.c" "$R/3ds/w3d_citro3d_adapter.c" "$T/3ds_backend_stubs/platform_stubs.c"
 run backend_distance -DHLE_3DS_OLD_MODEL=1 -DW3D_C3D_STATIC_VERT_BUDGET=3 -I"$T/3ds_backend_stubs" \
                    "$T/backend_3ds_distance_main.c" "$R/3ds/w3d_citro3d_backend.c" "$R/3ds/w3d_citro3d_adapter.c" "$T/3ds_backend_stubs/platform_stubs.c"
+run backend_mid_geometry -DHLE_3DS_AUTO_MODEL=1 -I"$T/3ds_backend_stubs" \
+                   "$T/backend_3ds_mid_geometry_main.c" "$R/3ds/w3d_citro3d_backend.c" "$R/3ds/w3d_citro3d_adapter.c" "$T/3ds_backend_stubs/platform_stubs.c"
+run cache_safety -DHLE_3DS_GPU_CLIP=1 -fno-fast-math -ffp-contract=off -I"$T/3ds_backend_stubs" \
+                   "$T/cache_safety_3ds_main.c" "$R/3ds/w3d_citro3d_backend.c" "$T/3ds_backend_stubs/platform_stubs.c"
+if bash "$REPO/3ds-port/scripts/mcfs-checks.sh" >"$OUT/mcfs.out" 2>&1; then
+  echo "PASS  mcfs_close_errors"
+else
+  echo "FAIL  mcfs_close_errors"; head -20 "$OUT/mcfs.out"; fail=1
+fi
 exit $fail

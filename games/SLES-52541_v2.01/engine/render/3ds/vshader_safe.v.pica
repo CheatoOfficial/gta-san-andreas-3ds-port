@@ -1,0 +1,19 @@
+; Hardware diagnostic: simple output mapping, no fog math or texture-W output.
+; Lighting/skinning stay on CPU; texture 1 retains per-batch UV scaling.
+.fvec projection[4]
+.fvec fogparams
+.fvec uvscale
+.out outpos position
+.out outclr color
+.out uv0 texcoord0
+.out uv1 texcoord1
+.proc main
+ dp4 outpos.x, projection[0], v0
+ dp4 outpos.y, projection[1], v0
+ dp4 outpos.z, projection[2], v0
+ dp4 outpos.w, projection[3], v0
+ mov outclr, v1
+ mov uv0, v2
+ mul uv1, uvscale, v2
+ end
+.end

@@ -46,7 +46,7 @@ static unsigned frame_vertex_count, scratch_used;
 #ifndef W3D_C3D_STATIC_VERT_BUDGET
 #define W3D_C3D_STATIC_VERT_BUDGET (hle_3ds_active_profile->static_budget) /* 0 = unlimited */
 #endif
-static unsigned frame_static_verts, budget_skipped;
+static unsigned frame_static_verts, budget_skipped, frame_static_skipped;
 /* Distance priority for the static budget (w3d_citro3d_depth.h): estimated vertices of this frame's static draw
    attempts per depth band, the cut band chosen from the previous frame, and the fog limit that hides it. */
 static uint32_t static_band_estimate[W3D_C3D_DEPTH_BANDS];
@@ -117,6 +117,11 @@ static void record_batch_light(unsigned first_vertex, unsigned vertex_count, uns
     batch->src = NULL;
 }
 
+#if HLE_3DS_GPU_LIGHT && HLE_3DS_ZERO_COPY
+static void *cache_linear_alloc(size_t bytes) { return linearAlloc(bytes); }
+static void cache_flush(const void *data, size_t bytes) { GSPGPU_FlushDataCache(data, (u32)bytes); }
+#endif
+
 int w3d_citro3d_init(void)
 {
     if (frame_vertices) return 1;
@@ -126,8 +131,16 @@ int w3d_citro3d_init(void)
 #if HLE_3DS_GPU_LIGHT
     gpu_lights=malloc(sizeof(*gpu_lights)*W3D_C3D_BATCH_CAPACITY);
     if (!gpu_lights) { w3d_citro3d_shutdown(); return 0; }
-    /* converted non-skinned lit ranges kept across frames (adapter); the compact (Old 3DS) profile has no room */
-    w3d_citro3d_lit_cache_config(hle_3ds_active_profile->compact ? 0u : 5u * 1024u * 1024u);
+    /* converted lit / static ranges kept across frames (adapter); sized by the profile (none at 64 MiB) */
+    w3d_citro3d_lit_cache_config((size_t)hle_3ds_active_profile->lit_cache_kb * 1024u);
+#if HLE_3DS_ZERO_COPY
+    /* entries in linear memory, flushed once when written: the present pass draws a hit from its entry instead of
+       copying it into the frame's vertex buffer (hle_3ds_gfx.c), so an entry also outlives the frame in flight */
+    w3d_citro3d_cache_alloc = cache_linear_alloc;
+    w3d_citro3d_cache_free = linearFree;
+    w3d_citro3d_cache_flush = cache_flush;
+    w3d_citro3d_cache_pin_frames = 2;
+#endif
     w3d_citro3d_cache_by_ref = 1;             /* cache hits are drawn from the cache (the present pass copies them) */
 #endif
     if (frame_vertices && temporary_vertices && frame_batches) return 1;
@@ -144,9 +157,10 @@ void w3d_citro3d_shutdown(void)
 void w3d_citro3d_frame_reset(void)
 {
     if (!w3d_citro3d_init()) { frame_error=-1; return; }
-    w3d_citro3d_cache_new_frame();            /* the previous frame is presented: its by-reference entries are free */
+    /* (the vertex cache's frame advances in the present, right after C3D_FrameBegin has waited for the GPU: a kept
+       empty flip resets the frame here without that wait) */
     frame_vertex_count = 0;
-    frame_static_verts = 0;
+    frame_static_verts = frame_static_skipped = 0;
     static_cut_band = w3d_citro3d_static_cut_band(static_band_estimate,
         w3d_citro3d_estimate_budget(W3D_C3D_STATIC_VERT_BUDGET, static_estimated_drawn, static_written_drawn),
         &cut_band_allowance);
@@ -199,7 +213,7 @@ unsigned w3d_citro3d_budget_skipped(void) { const unsigned n = budget_skipped; b
 unsigned w3d_citro3d_frame_textures_skipped(void) { return skipped_textures; }
 unsigned w3d_citro3d_frame_states_simplified(void) { return simplified_states; }
 unsigned w3d_citro3d_frame_segments_skipped(void) { return skipped_segments; }
-unsigned w3d_citro3d_frame_meshes_skipped(void) { return skipped_meshes; }
+unsigned w3d_citro3d_frame_meshes_skipped(void) { return skipped_meshes + frame_static_skipped; }
 
 int w3d_be_begin(const W3dCam *camera)
 {
@@ -287,11 +301,13 @@ void w3d_be_range(const W3dMeshView *mesh, const uint8_t *verts_override, uint32
         static_estimate = estimate;
         if (!w3d_citro3d_static_admit(band, static_cut_band, estimate, cut_band_allowance, &cut_band_used)) {
             ++distance_skipped;
+            ++frame_static_skipped;
             return;
         }
     }
     if (W3D_C3D_STATIC_VERT_BUDGET && !is_lit && frame_static_verts >= W3D_C3D_STATIC_VERT_BUDGET) {
         ++budget_skipped;
+        ++frame_static_skipped;
         return;
     }
     /* A rejected static draw must not reserve the rest of the buffer: later lit draws still need it. */
@@ -300,7 +316,11 @@ void w3d_be_range(const W3dMeshView *mesh, const uint8_t *verts_override, uint32
     if (!reserve_vertices(W3D_C3D_FRAME_VERTEX_CAPACITY - frame_vertex_count, &out)) return;
     const int cap = (int)(W3D_C3D_FRAME_VERTEX_CAPACITY - (unsigned)(out - frame_vertices));
     (void)w3d_citro3d_take_screen();
-    const uint64_t conv_t0 = svcGetSystemTick();
+    /* 1 call in 8 timed, x 8 (the log's ms are an estimate; verts / calls stay exact): a tick read is an SVC,
+       ~353 ticks each in Azahar, and this ran twice for every range (~380 reads per frame) */
+    static unsigned conv_samp;
+    const int conv_timed = (++conv_samp & 7u) == 0;
+    const uint64_t conv_t0 = conv_timed ? svcGetSystemTick() : 0;
     int written, gpu_light = -1;
     unsigned screen = 0;
 #if HLE_3DS_GPU_LIGHT
@@ -353,7 +373,7 @@ void w3d_be_range(const W3dMeshView *mesh, const uint8_t *verts_override, uint32
                                             first_vert, prims, nprims, out, cap);
         screen = w3d_citro3d_take_screen();
     }
-    conv_ticks[is_lit] += svcGetSystemTick() - conv_t0;
+    if (conv_timed) conv_ticks[is_lit] += (svcGetSystemTick() - conv_t0) * 8u;
     if (written > 0) { conv_verts[is_lit] += (uint64_t)written; ++conv_calls[is_lit]; if (!is_lit) frame_static_verts += (unsigned)written; }
     if (written > 0 && static_estimate) { static_estimated_drawn += static_estimate; static_written_drawn += (uint64_t)written; }
     if (written < 0) {

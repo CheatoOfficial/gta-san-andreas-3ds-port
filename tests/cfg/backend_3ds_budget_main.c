@@ -20,9 +20,12 @@ int main(void)
     w3d_be_range(&mesh,NULL,0,prims,2); /* compile this test with a static budget of three vertices */
     assert(w3d_citro3d_frame_vertex_count()==3 && w3d_citro3d_frame_batch_count()==1);
     assert(w3d_citro3d_budget_skipped()==1);
+    assert(w3d_citro3d_frame_meshes_skipped()==1); /* interval reporting must not erase frame omissions */
     const W3dVC direct[3]={{0}};
     assert(w3d_be_tris(direct,3)!=NULL);
     assert(w3d_citro3d_frame_vertex_count()==6 && w3d_citro3d_frame_batch_count()==2);
+    w3d_citro3d_frame_reset();
+    assert(w3d_citro3d_frame_meshes_skipped()==0);
     puts("3DS static-budget rejection preserves room for later immediate/lit draws");
     return 0;
 }

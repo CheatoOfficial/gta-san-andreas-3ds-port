@@ -76,8 +76,10 @@ int main(void)
     frame();                 /* no history yet: draw order decides, the far mesh takes the budget */
     assert(w3d_citro3d_frame_batch_count() == 1 && w3d_citro3d_frame_batches()[0].far_z == 450.0f);
     assert(w3d_citro3d_budget_skipped() == 1);
+    assert(w3d_citro3d_frame_meshes_skipped() == 1);
     frame();                 /* the cut now starts at 200 m: the near mesh is drawn instead */
     assert(w3d_citro3d_frame_batch_count() == 1 && w3d_citro3d_budget_skipped() == 0);
+    assert(w3d_citro3d_frame_meshes_skipped() == 1); /* the far distance rejection is visible too */
     const W3dC3dBatch *batch = &w3d_citro3d_frame_batches()[0];
     assert(w3d_citro3d_frame_vertices()[batch->first_vertex].view_z == 5.0f);
     assert(batch->far_z < 450.0f);                   /* the fog limit has started moving toward the cut */

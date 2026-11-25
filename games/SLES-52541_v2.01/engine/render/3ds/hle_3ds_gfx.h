@@ -3,6 +3,11 @@
 
 #include "hle_render.h"
 
+/* GPU-light builds: vertex-cache entries live in linear memory and cache hits are drawn in place (no per-frame copy) */
+#ifndef HLE_3DS_ZERO_COPY
+#define HLE_3DS_ZERO_COPY 1
+#endif
+
 int hle_3ds_gfx_init(void);
 int hle_3ds_gfx_ready(void);
 int hle_3ds_gfx_bottom_owned(void);      /* the dual-screen HUD owns the bottom screen (no console text) */

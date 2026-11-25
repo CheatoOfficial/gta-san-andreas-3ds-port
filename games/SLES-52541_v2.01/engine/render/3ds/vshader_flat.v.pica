@@ -1,0 +1,33 @@
+; Production output layout and fog math, without any branches or calls.
+.fvec projection[4]
+.fvec fogparams
+.fvec uvscale
+.constf k(0.99609375, 0.001953125, 0.5, 1.0)
+.constf limits(0.0, 1.0, 255.0, 0.00392156862745098)
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0.st
+.out - texcoord0w outtc0.p
+.out outtc1 texcoord1
+.proc main
+ dp4 outpos.x, projection[0], v0
+ dp4 outpos.y, projection[1], v0
+ dp4 outpos.z, projection[2], v0
+ dp4 r5.w, projection[3], v0
+ mov outpos.w, r5.w
+ mov outclr, v1
+ mul outtc1, uvscale, v2
+ mul r1.x, fogparams.x, v3.x
+ add r1.x, fogparams.y, r1.x
+ max r1.x, limits.x, r1.x
+ min r1.x, limits.y, r1.x
+ mul r1.x, k.x, r1.x
+ add r1.x, k.y, r1.x
+ ; Hardware split probe: scalar writes to this packed output stall the GPU.
+ ; Assemble all components in a temporary, then export in one instruction.
+ mul r6.x, r1.x, r5.w
+ mul r6.y, k.z, r5.w
+ mov r6.zw, r5.wwww
+ mov outtc0, r6
+ end
+.end

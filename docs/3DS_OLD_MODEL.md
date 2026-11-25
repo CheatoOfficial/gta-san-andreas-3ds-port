@@ -29,7 +29,7 @@ An emulator in Old-model mode still cannot prove hardware memory or performance 
 
 | Resource | New-model default | Old-model profile |
 |---|---:|---:|
-| CPU/GPU world vertex capacity | 196,608 each | 65,536 each |
+| CPU/GPU world vertex capacity | 196,608 each | 32,768 each |
 | Temporary mesh vertices | 32,768 | 8,192 |
 | World batches | 4,096 | 2,048 |
 | Overlay vertices / batches | 16,384 / 2,048 | 4,096 / 512 |
@@ -87,3 +87,21 @@ Release builds are needed to test physical controls; profile builds use the scri
 4. Share only the reviewed allowlisted timing summary from `summarize-log.py`; never upload the game build, captures or raw log.
 
 Until these pass, describe this as an experimental compatibility profile, not confirmed Old 3DS support.
+
+
+### Constrained startup memory (2026-11-17)
+
+A physical New 3DS launch received only 43,544 KiB normal / 8,192 KiB linear heaps,
+selected compact resources and exited 4 while allocating the 128 KiB stack for
+guest thread 3. The same packaged CXI reproduces it in Old-mode Azahar. The
+compact profile now uses 32,768 frame vertices per CPU/GPU buffer and caps the
+optional converted world cache at 512 KiB (previous default 1,792 KiB). Together
+these save 2,688 KiB normal and 1,408 KiB linear memory. Existing range guards
+can omit geometry when the smaller frame buffer fills; the smaller cache uses
+existing eviction. Full-profile capacities and the 32 MiB guest window are unchanged.
+
+The CIA's emitted extended header requests 124 MiB on New hardware. The effective
+64 MiB launch allowance is observed, but why that request was not used on the
+console is not yet established. The kernel allowance, rather than hardware type
+alone, must continue to select resources. Do not force full resources into that
+constrained launch.

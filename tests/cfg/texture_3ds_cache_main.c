@@ -81,10 +81,15 @@ static void exercise(int hardware)
     hle_3ds_texture_forget(r);
     assert(frees==before && !hle_3ds_texture_prepare(r,NULL)); /* this frame still references the snapshot */
     hle_3ds_texture_frame_reset();
-    assert(!hle_3ds_texture_prepare(r,NULL)); /* submitted frame is not yet complete */
-    hle_3ds_texture_gpu_synced();
-    assert(frees>before && !hle_3ds_texture_get(r) && !hle_3ds_texture_get_2d(r));
     packet(0x40);
+    assert(hle_3ds_texture_prepare(r,&alpha) && alpha==2); /* previous frame keeps its old GPU snapshot */
+    const Hle3dsTexture *new_world=hle_3ds_texture_get(r);
+    assert(new_world && new_world!=world && frees==before);
+    if(HLE_3DS_COMPACT) assert(first16(world)==0x001F && first16(new_world)==0x00F8);
+    else assert(((const uint8_t *)world->tex.data)[0]==255 && ((const uint8_t *)new_world->tex.data)[0]==128);
+    hle_3ds_texture_gpu_synced();
+    assert(frees>before && hle_3ds_texture_get(r)==new_world);
+    if(HLE_3DS_COMPACT) assert(!hle_3ds_texture_get_2d(r));
     assert(hle_3ds_texture_prepare(r,&alpha) && alpha==2);
     if(HLE_3DS_COMPACT) { world=hle_3ds_texture_get(r); assert(world->tex.fmt==GPU_RGBA4 && first16(world)==0x00F8); }
     hle_3ds_texture_forget(r); hle_3ds_texture_frame_reset(); hle_3ds_texture_gpu_synced();
@@ -103,6 +108,13 @@ static void exercise(int hardware)
         }
         assert(live_bytes<=2u*1024u*1024u);
         for(unsigned i=0;i<300;i++) assert(hle_3ds_texture_get(0x1000u+i*0x40u));
+        /* These raster IDs collide in the optional lookup hint. Alternating
+           them must never return the other texture after the hint is reused. */
+        for(unsigned i=0;i<16;i++) {
+            uint32_t key=0x1000u+(i&1u ? 256u : 1u)*0x40u;
+            const Hle3dsTexture *t=hle_3ds_texture_get(key);
+            assert(t && t->raster==key);
+        }
         unsigned refused=0;
         for(unsigned i=300;i<400;i++) if(!hle_3ds_texture_prepare(raster(i),NULL)) ++refused;
         assert(refused>0 && live_bytes<=2u*1024u*1024u); /* full pinned cache fails without freeing live GPU textures */

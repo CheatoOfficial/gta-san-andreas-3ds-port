@@ -12,6 +12,12 @@ int old_lit(const W3dCam*, const float*, const W3dState*, const W3dState*, const
 
 static float rf(void) { return (float)rand() / RAND_MAX * 2.0f - 1.0f; }
 
+/* zero-copy storage hooks for the by-reference check: record when one entry is released, count flushes */
+static const void *freed_watch;
+static int freed_hit, flush_calls;
+static void watch_free(void *p) { if (p && p == freed_watch) freed_hit++; free(p); }
+static void count_flush(const void *p, size_t n) { (void)p; (void)n; flush_calls++; }
+
 static int same(const W3dC3dVertex *a, const W3dC3dVertex *b, int n, int *colour_diffs)
 {
     for (int i = 0; i < n; i++) {
@@ -88,7 +94,7 @@ int main(void)
 
     /* GPU-lit conversion cache: a miss, a hit and the uncached conversion must be bit-identical, and changed vertex
        bytes at the same address must be a miss (fresh output), never the stored data */
-    int cache_bad = 0, cache_cases = 0;
+    int cache_bad = 0, cache_cases = 0, cache_in_front = 0, cache_crossing = 0;
     static W3dC3dVertex r[8000];
     uint64_t st7[7];
     for (int iter = 0; iter < 300; iter++) {
@@ -137,6 +143,28 @@ int main(void)
                                       (unsigned long long)st7[0], (unsigned long long)st7[1], s0, s1, s2);
             cache_bad++;
         }
+        /* the stored data is object space, so a hit under another camera redoes the near screening (a bounding-box
+           test, the per-vertex loop when the box reaches behind the plane): its flags must equal an uncached
+           conversion's. Odd k: camera moved so the whole mesh is in front (the box decides); even k: random. */
+        for (int k = 0; k < 8; k++) {
+            W3dCam cam2 = cam;
+            for (int i = 0; i < 16; i++) cam2.proj[i] = rf();
+            if (k & 1) { cam2.proj[14] += 60.0f; cam2.proj[15] += 60.0f; }
+            w3d_citro3d_lit_cache_config(0);
+            const int u = w3d_citro3d_convert_lit_range_gpu(&cam2, world, &st, &lit, &L, 0, NULL, &mv, NULL, 0, words, 2, r, 8000, &g);
+            const unsigned su = w3d_citro3d_take_screen();
+            w3d_citro3d_lit_cache_config(1u << 20);
+            (void)w3d_citro3d_lit_cache_stats(st7, NULL);
+            const int h = w3d_citro3d_convert_lit_range_gpu(&cam2, world, &st, &lit, &L, 0, NULL, &mv, NULL, 0, words, 2, b, 8000, &g);
+            const unsigned sh = w3d_citro3d_take_screen();
+            w3d_citro3d_lit_cache_stats(st7, NULL);
+            if (su) cache_crossing++; else cache_in_front++;
+            if (u != h || su != sh || st7[0] != 1 || memcmp(b, r, (size_t)u * sizeof *r)) {
+                if (cache_bad < 4) printf("cache iter %d camera %d: hit screen %u, uncached %u (hits %llu)\n", iter, k, sh, su,
+                                          (unsigned long long)st7[0]);
+                cache_bad++;
+            }
+        }
         /* same address, one vertex changed: the cached output must not come back */
         ((float *)(vb + (size_t)(rand() % nverts) * 64))[rand() % 3] += 0.5f;
         w3d_citro3d_lit_cache_config(0);
@@ -152,7 +180,8 @@ int main(void)
         }
         free(vb);
     }
-    printf("lit cache cases=%d mismatches=%d\n", cache_cases, cache_bad);
+    printf("lit cache cases=%d mismatches=%d (other-camera hits: %d wholly in front, %d reaching behind)\n", cache_cases,
+           cache_bad, cache_in_front, cache_crossing);
 
     /* GPU skinning: the shader's skin procedure (vshader.v.pica), emulated here from the packed output and the bone
        rows, must give sum weight * bone * (p, 1) for every vertex; a vertex with four weights must take the CPU path */
@@ -361,6 +390,36 @@ int main(void)
             (void)w3d_citro3d_convert_mesh_range_gpu(&cam, world, &st, &mvs[m], NULL, 0, words, 2, b, 8000, &g);
             (void)w3d_citro3d_take_screen();
         }
+        /* zero-copy (3DS): a hit is drawn from its entry, which the GPU may still read during the next frame's
+           conversions, so it must survive that frame's pressure and only go after; every stored entry is flushed */
+        w3d_citro3d_cache_free = watch_free;
+        w3d_citro3d_cache_flush = count_flush;
+        w3d_citro3d_cache_pin_frames = 2;
+        w3d_citro3d_cache_new_frame();
+        flush_calls = 0;
+        (void)w3d_citro3d_convert_mesh_range_gpu(&cam, world, &st, &mvs[0], NULL, 0, words, 2, a, 8000, &g);
+        (void)w3d_citro3d_take_screen();
+        if (!w3d_citro3d_cache_hit) {           /* evicted by the last pressure: stored again now, hit next */
+            (void)w3d_citro3d_convert_mesh_range_gpu(&cam, world, &st, &mvs[0], NULL, 0, words, 2, a, 8000, &g);
+            (void)w3d_citro3d_take_screen();
+        }
+        freed_watch = w3d_citro3d_cache_hit;
+        if (!freed_watch || flush_calls < 1) { printf("zero-copy: no hit / entry not flushed (%d)\n", flush_calls); ref_bad++; }
+        w3d_citro3d_cache_new_frame();          /* the frame in flight */
+        for (int m = 1; m < MESHES; m++) {
+            (void)w3d_citro3d_convert_mesh_range_gpu(&cam, world, &st, &mvs[m], NULL, 0, words, 2, b, 8000, &g);
+            (void)w3d_citro3d_take_screen();
+        }
+        if (freed_hit) { printf("zero-copy: entry freed while its frame may still be drawn\n"); ref_bad++; }
+        w3d_citro3d_cache_new_frame();          /* that frame is done: the entry may go now */
+        for (int m = 1; m < MESHES; m++) {
+            (void)w3d_citro3d_convert_mesh_range_gpu(&cam, world, &st, &mvs[m], NULL, 0, words, 2, b, 8000, &g);
+            (void)w3d_citro3d_take_screen();
+        }
+        if (!freed_hit) { printf("zero-copy: entry never released\n"); ref_bad++; }
+        w3d_citro3d_cache_free = free;
+        w3d_citro3d_cache_flush = NULL;
+        w3d_citro3d_cache_pin_frames = 1;
         w3d_citro3d_cache_by_ref = 0;
         w3d_citro3d_lit_cache_config(0);
         for (int m = 0; m < MESHES; m++) free(vbs[m]);

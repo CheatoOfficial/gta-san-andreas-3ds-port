@@ -42,10 +42,15 @@ static uint32_t last_c1, last_c2;
 static uint64_t ge_us_mul, n_ge_mul, ge_us_rad, n_ge_rad;      /* sampled GE time of the passes (PSP, postfx_ge_probe) */
 static uint32_t ge_us_mul_max, ge_us_rad_max;
 
+#ifdef HLE_3DS
+uint32_t hle_3ds_platform_us(void);  /* hle_3ds_platform.c: the tick clock */
+#endif
 static inline uint32_t now_us(void)
 {
 #ifdef HLE_PSP
     return sceKernelGetSystemTimeLow();
+#elif defined(HLE_3DS)
+    return hle_3ds_platform_us();   /* newlib's clock_gettime divides in software */
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -71,7 +76,8 @@ static void opt_set(const char *k, const char *v)
 
 void hle_postfx_init(void)
 {
-#ifdef HLE_PSP
+    /* the 3DS reads ps2rc.cfg like the PSP (until b123 it took the host's environment-only branch, as hle_tune did) */
+#if defined(HLE_PSP) || defined(HLE_3DS)
     /* the cfg file next to the EBOOT: the postfx* lines */
     for (int ci = 0; ci < hle_cfg_count(); ci++)     /* the shared table (hle_cfg.c), whole file */
         if (!strncmp(hle_cfg_key(ci), "postfx", 6)) opt_set(hle_cfg_key(ci), hle_cfg_val(ci));

@@ -1,0 +1,33 @@
+; math-vector with the position also assembled in a temporary and written once (the production shader's shape).
+.fvec projection[4]
+.fvec fogparams
+.fvec uvscale
+.constf k(0.99609375, 0.001953125, 0.5, 1.0)
+.constf limits(0.0, 1.0, 255.0, 0.00392156862745098)
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0.st
+.out - texcoord0w outtc0.p
+.out outtc1 texcoord1
+.proc main
+ dp4 r4.x, projection[0], v0
+ dp4 r4.y, projection[1], v0
+ dp4 r4.z, projection[2], v0
+ dp4 r4.w, projection[3], v0
+ mov outpos, r4
+ mov outclr, v1
+ mul r3, uvscale, v2
+ mov outtc1, r3
+ mul r1.x, fogparams.x, v3.x
+ add r1.x, fogparams.y, r1.x
+ max r1.x, limits.x, r1.x
+ min r1.x, limits.y, r1.x
+ mul r1.x, k.x, r1.x
+ add r1.x, k.y, r1.x
+ mul r2.x, r1.x, r4.w
+ mul r2.y, k.z, r4.w
+ mov r2.z, r4.w
+ mov r2.w, k.w
+ mov outtc0, r2
+ end
+.end

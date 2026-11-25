@@ -110,14 +110,14 @@ static void recv_word(uint32_t recv, uint32_t rsize, uint32_t v)
     }
 }
 
-/* psp/hle_cdasync.c (PSP only, ps2rc.cfg disc_async=1): Read queued for a reader thread, GetStatus
-   255 while it reads, Sync waits; absent (host) or off = the synchronous reads below */
+/* psp/hle_cdasync.c (ps2rc.cfg disc_async=1) and 3ds/hle_cdasync_3ds.c (x_disc_async, default 1): Read queued for a
+   reader thread, GetStatus 255 while it reads, Sync waits; absent (host) or off = the synchronous reads below */
 int hle_cdasync_read(uint32_t ch, uint32_t lsn, uint32_t n, void *dst) __attribute__((weak));
 int hle_cdasync_status(uint32_t ch) __attribute__((weak));
 void hle_cdasync_sync(uint32_t ch) __attribute__((weak));
 void hle_cdasync_report(void) __attribute__((weak));
 
-#ifndef HLE_PSP
+#if !defined(HLE_PSP) && !defined(HLE_3DS)
 /* experiment (host only, env HLE_CF_CDASYNC=N): the PSP's asynchronous disc stream reads modelled on the host -
    Read only queues (the buffer is filled with a canary byte), GetStatus answers 255 for the next N polls of that
    channel, the data is copied at completion (GetStatus after N polls, Sync, or a new Read on the channel). A canary

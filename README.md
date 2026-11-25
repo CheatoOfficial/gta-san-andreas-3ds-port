@@ -1,13 +1,14 @@
 # GTA San Andreas 3DS Port
 
-**Unofficial, experimental, not playable yet.** An experimental port of *Grand Theft Auto: San Andreas* (PS2, PAL disc
+**Unofficial, experimental, and slow.** An experimental port of *Grand Theft Auto: San Andreas* (PS2, PAL disc
 **SLES-52541 v2.01**) to the **Nintendo 3DS family - New 3DS / New 3DS XL / New 2DS XL and Old 3DS / 3DS XL / 2DS** -
 built on the [PS2RC](https://github.com/SandstoneDev/PS2RC) PlayStation 2 recompiler runtime (devkitPro, libctru,
 Citro3D, PICA200). You supply your own copy of the disc; no game files are included.
-One universal build picks its profile at start-up: the full profile on New 3DS models (804 MHz, L2 cache, more
-memory) and a [compact profile](docs/3DS_OLD_MODEL.md) on Old 3DS models (16-bit textures, smaller buffers, a static
-geometry budget, modifier controls). New 3DS is the main target; Old 3DS is supported but slower, and neither has been
-verified on real hardware yet.
+One build picks its profile at start-up: the full profile on New 3DS models (804 MHz, L2 cache, more memory) and a
+[compact profile](docs/3DS_OLD_MODEL.md) on Old 3DS models (16-bit textures, smaller buffers, a static geometry
+budget, modifier controls). New 3DS is the main target: the game runs on real New 3DS hardware with Luma3DS, at a
+playable-but-low frame rate. Old 3DS is supported by the same universal build, emulator-checked only, with a
+Circle Pad Pro driver for extra inputs.
 
 > Based on PS2RC by SandstoneDev
 > https://github.com/SandstoneDev/PS2RC
@@ -19,21 +20,44 @@ It is an independent fan project: **not affiliated with, authorised or endorsed 
 Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft Auto", "San Andreas", "PlayStation" and
 "Nintendo 3DS" are trademarks of their owners, used only to say what the software works with.
 
-## Status: not playable
+## Status: playable on a New 3DS, still slow
 
 | Area | State |
 |---|---|
-| Translation + build | Works: the translated game builds as a 3DSX with devkitPro |
-| Rendering (Azahar emulator) | Draws the city, HUD, minimap, characters, vehicles, fog |
-| Speed (Azahar, New 3DS mode) | **~5-9 frames/s** in the measured gameplay route, ~4.5 in the busiest scenes (the game aims for 25). Not playable yet |
-| Speed (Azahar, Old 3DS mode) | Slower than New; the GPU vertex paths cut its frame time by 14-17% (see status) |
-| Input | A scripted pad route moves the player in Azahar. **Physical buttons are untested** |
-| Audio | The sound-driver model runs; **no audible output has been verified** |
-| Long play (Azahar) | A 35-minute scripted soak runs to 735 s of game time without stalls (the former 315 s stall is fixed) |
-| Real hardware | **Not yet run on a real 3DS.** A hardware timing build is being tested; emulator speed may differ from hardware |
-| Old 3DS / Old 3DS XL / original 2DS | Supported by the universal build (compact profile, 64 MB mode); forced `--model old3ds` remains available. See status for emulator checks and remaining geometry/memory limits. Not yet run on real old hardware |
+| Translation + build | Works: the translated game builds as a 3DSX or an installable CIA with devkitPro |
+| Rendering | Draws the city, HUD/radar, characters, vehicles, fog, sky and cutscenes; GPU vertex lighting and skinning |
+| Speed (Azahar, New 3DS mode) | **~18-19 presents/s** on the fixed 420-second street route (53.4 ms/frame at the b153 source; 65.5 ms at b124, before the November performance work). The game aims for 25 |
+| Speed on real hardware (New 3DS) | Boots and plays: walking, driving, combat, missions, cutscenes, hospital respawn. Frame rate is low and is set by the console's CPU, not the GPU |
+| Input | Real buttons; New 3DS C-stick; Circle Pad Pro on Old 3DS (infrared; emulator-tested only). PS2 prompts redrawn as 3DS buttons |
+| Audio | Audible on hardware; the mixer runs at most 24 of the 48 PS2 voices |
+| Saving | Memory-card files in `3ds/ps2rc-sa/mc/`; write/close errors are handled. Not yet verified with a real in-game save |
+| Suspend / exit | The HOME button suspends and resumes; quitting from the HOME Menu stops the disc reader, audio and GPU first |
+| Memory | The New 3DS CIAs request 96 MiB through the "Legacy" exheader mode. Console logs before that change showed 64 MiB; a fresh console log is needed to confirm it took |
+| Long play (Azahar) | A 30-minute async-disc soak of the b153 source ran with zero sampled render or texture errors |
+| Old 3DS / Old 3DS XL / original 2DS | Supported by the same build (compact profile, smaller buffers); emulator-checked. Not yet run on real old hardware |
 
 Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md).
+
+### Recent updates (2026-11-26, all measured in the Azahar emulator)
+
+* **Performance campaign:** the fixed 420-second street route went from **65.5 to 53.4 ms per present** (about
+  18.7 presents/s), an 18.5% cut, with every retained step gated on pixel-identical captures plus matching workload
+  samples (clipping steps use a separate visual gate).
+* **Retained:** versioned vertex-cache entries and a hit path that skips the primitive walk (no per-frame re-hashing of
+  mesh bytes); a larger texture-lookup hint; table-driven and CLUT texture decoding; an ARM float clamp (`ca3`) and
+  shift-based timer conversions for the translated code; a faster ADPCM decoder; a 24-voice mixer limit; skipped
+  redundant shader flag writes; and near-safe GPU X/Y clipping (the CPU clipper keeps near-plane-crossing geometry).
+* **Measured and rejected** (documented so nobody repeats them): skipping the translated mesh node once the hook has
+  drawn an atomic (3.1 ms slower, and it changes which pipelines draw), chunk size and chunk-group sweeps (no draw-count
+  change), merging adjacent draw batches (only 2-5 neighbours can merge), packing the cache to enable merging (no
+  additional merges), full GPU clipping and near-only triangle clipping, uniform de-duplication, `-O3`, a smaller-code
+  build, and inlining the float helpers.
+* **Gameplay and console fixes:** the port's own performance settings (draw distance, peds, traffic, detail) now apply
+  on the 3DS instead of being PSP-only; screenshots are off by default (each one cost seconds on the SD card); game
+  files are read with direct filesystem calls and 64 files stay open; quitting to the HOME Menu shuts the subsystems
+  down cleanly; the 96 MiB profile no longer caps static scenery at 10,000 vertices.
+* **Still open:** console frame times after those fixes (the last console log predates them), a real in-game save/load,
+  and the remaining per-function work on the translated game code.
 
 ### Recent updates (2026-11-17, all measured in the Azahar emulator)
 
@@ -100,13 +124,15 @@ Legal notes: [docs/3DS_LEGAL.md](docs/3DS_LEGAL.md).
 
 ## Development and AI disclosure
 
-Almost all of the 3DS port code, build tooling and documentation was written by AI coding agents, **Claude Code
-(Anthropic) and ChatGPT Codex (OpenAI)**, working under human direction; a human supplies the disc, sets the goals,
-runs the emulator/hardware tests and reviews results. It is not fully human-reviewed. Treat unverified claims in the docs accordingly, and please
+Almost all of the 3DS port code, build tooling and documentation was written by AI coding agents — **Claude Code
+(Anthropic), ChatGPT Codex (OpenAI) and OpenCode (DeepSeek)** — working under human direction; a human supplies the disc,
+sets the goals, runs the emulator/hardware tests (playtests, crash dumps, `session.log`) and reviews results. It is not
+fully human-reviewed. Treat unverified claims in the docs accordingly, and please
 report anything that is wrong. Contributions are welcome (see [docs/3DS_STATUS.md](docs/3DS_STATUS.md) for open
 work); please say in your pull request if AI tools were involved.
 
-Codex and Claude Code share [AGENTS.md](AGENTS.md). Start there and read [docs/HANDOFF.md](docs/HANDOFF.md) before continuing work.
+Codex, Claude Code and OpenCode share [AGENTS.md](AGENTS.md). Start there and read [docs/HANDOFF.md](docs/HANDOFF.md)
+before continuing work.
 
 ## License
 

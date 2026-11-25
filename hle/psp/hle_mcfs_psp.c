@@ -124,11 +124,12 @@ static int cfd_wr;
 static int64_t cfd_pos;
 static char cpath[320];
 
-void hle_plat_mc_release(void)
+int hle_plat_mc_release(void)
 {
-    if (cfd >= 0) sceIoClose(cfd);
+    int result = cfd >= 0 ? sceIoClose(cfd) : 0;
     cfd = -1;
     cpath[0] = 0;
+    return result < 0 ? -1 : 0;
 }
 
 static SceUID open_retry(const char *path, int flags)
@@ -147,7 +148,7 @@ static SceUID open_retry(const char *path, int flags)
 static SceUID cached(const char *path, int wr, int create)
 {
     if (cfd >= 0 && !create && !strcmp(cpath, path) && (cfd_wr || !wr)) return cfd;
-    hle_plat_mc_release();
+    if (hle_plat_mc_release() < 0) return -1;
     SceUID fd = open_retry(path, wr ? PSP_O_RDWR | (create ? PSP_O_CREAT | PSP_O_TRUNC : 0) : PSP_O_RDONLY);
     if (fd < 0) return -1;
     cfd = fd;

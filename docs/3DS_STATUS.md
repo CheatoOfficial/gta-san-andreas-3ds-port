@@ -1,7 +1,64 @@
 # 3DS port status and measurements
 
+## Current continuation (2026-11-26)
+
+The accepted source (b153 plus the profile-only b159 timer sampling) has been merged to `main`. Three further
+Azahar experiments were measured on the deterministic street route and all three were rejected; nothing from them
+was kept and no source file changed.
+
+| # | Candidate | Result |
+|---|---|---|
+| control | the b153/b159 source re-measured | 52.644 ms/present — reproduced the 19 Nov baseline exactly, so the route is deterministic across sessions |
+| b161 | `mesh_guest=0`: do not run the translated mesh node after the hook draws an atomic | **Rejected, 55.760 ms** (3.1 ms slower). The scene changes: GE groups 461k→563k, lit triangles 37.3M→45.0M, driver-lit atomics 651→4404, CPU-path groups 609→2463. In the baseline log 338,109 atomics were drawn by the hook with the translated node skipped for **zero** of them, so the guest node runs on top of every one and is load-bearing for which pipelines/atomics draw. The `hle_w3d.c` note that its only output is a dropped VU1 packet holds for the PS2 back-end, not this one |
+| b162 | `w3d_chunk=48` (from 24) | **Rejected, 52.776 ms** (0.132 slower), CPU-path triangles 530→834 per 3D frame. Chunk size never set the draw count: runs of GE chunks already merge into one range draw (hle_w3d.c:1683-1685), and the ~315 batches per present are ~1 draw per mesh (193.2 meshes per 3D frame). Chunking is closed as a lever; 96 was not run |
+| b163 | `w3d_chunk_group=16` (from 4) | **Rejected trade-off, 52.424 ms** (0.22 faster) with pixel-identical captures, but every sampled window draws 5-9% more triangles (e.g. 19121→20926) because a bigger group box answers inside/outside for the whole group, so individually-culled chunks get drawn. Under the project rule (workload must match; a workload change needs the visual gate and a real gain) 0.22 ms does not qualify |
+
+Draw-count levers now measured and closed: batch merging (b157, 0.000 ms), cache packing to enable merging (b158,
+0-1 extra merges), chunk size (b162), chunk groups (b163), full GPU clipping (b151, -4.26 ms), near-only triangle
+clipping (b155, pixels differ for 0.10 ms), guest-node skip (b161). What remains is per-function work on the
+translated game code (~28 ms/iteration of guest time; the sampled leaves are `mesh_node` 5.80, `hot_4ceff0` 3.27
+per mesh, `hle.vu0` 1.32, `hot_2713b0` 1.23, `hot_324...`/VU0 matvec 0.89) and the fixed Citro3D per-draw cost
+(~7.5 ms/present submit for ~350 draws). The VU0 micro program is already HLE'd natively; its float-register variant
+is a developer module that is not in this checkout and measured 7% slower on the PSP. Thumb is not viable (ARM1176
+has no Thumb-2).
+
+## Previous continuation (2026-11-19)
+
+b153 is the latest privately staged New 3DS Legacy/96 MiB test release. Its four CIAs passed source/read-back
+hash verification; four release emulator boots, shader verification and the then-current 30 host checks passed.
+Prior releases remain fallbacks. The staging record is `3ds-work/b153-staged-readback.txt`; release checks are in
+`3ds-work/b153-release-validation.json`. These records establish prior staging, not that a card is mounted now.
+
+The deterministic Azahar profiling route measured 53.388 ms/present for b153 source, versus 65.476 for b124
+(fixed frames 1441-4440, 18.5% less time). This includes reduced profiling overhead and does not establish the
+same gain in profiling-disabled releases or on a console. b152's retained near-safe GPU X/Y clipping saved
+0.404 ms/present in both matched pairs with pixel-identical captures. Geometry counts changed by design, so
+not every retained optimisation preserves the old workload tuple. Strict-equivalence experiments use matching
+captures and workload; clipping experiments have separately recorded visual and performance gates.
+
+The b154 1800-second async-disc soak of b153 source passed: 317 render samples, no sampled render errors or
+texture failures, settings restored (`3ds-work/b154-soak-validation.json`). b149, b151, b155 and b157 were rejected
+and restored; b156 was not adopted; b158 found no useful additional batch-merging opportunity from cache packing.
+
+b159 was retained as a profiling-only measurement change: independent 1-in-8 adapter split timers with exact
+completed-call counts. A fresh control reproduced 53.388 ms/present; the candidate measured 52.640, with all eight
+captures and 25 workload samples identical and zero sampled render errors. This 0.748 ms reduction removes
+profiling overhead; non-profile ARM adapter objects are byte-identical in all six model/lighting combinations.
+The staged b153 release is unchanged. Evidence: `3ds-work/b159-decision.json`, `b159-gate.json` and
+`b159-lit-profile.json`. Split times remain estimates; rare miss samples can alias recurring workload.
+
+The b160 prototype targets skinned near-plane screening (reported lit hit-screen estimate ~0.458 ms/frame).
+The experimental source adds a conservative front-plane proof that skips eight-corner work only on proven-safe bones,
+with the original test retained for uncertainty. Four ARM compilation configurations and 1,200,099 synthetic
+cases passed; fresh independent Sol source review found no confirmed defect. The candidate is built and strict
+A/B gates are running, with automatic rollback unless exact output and repeated >=0.05 ms/frame savings pass.
+Physical-console FPS, audio, controls, sustained play and save/load remain separate verification requirements.
+See `HANDOFF.md` for current ownership.
+
+## Historical baseline (2026-11-15)
+
 Last updated 2026-11-15. Unless marked otherwise, numbers come from the Azahar emulator (New 3DS mode, JIT, 100% clock, vsync on) on a
-Windows PC, using a scripted pad route. **Nothing has been run on real hardware.** Emulator timing of float-heavy
+Windows PC, using a scripted pad route. **These baseline measurements do not establish real-hardware behavior.** Emulator timing of float-heavy
 code is probably pessimistic compared with a real ARM11 with VFP.
 
 ## What works (emulator)
@@ -628,8 +685,142 @@ Complete the Old-model acceptance checks and current review in [HANDOFF.md](HAND
 5. Find why frame time grows during a run (suspects: streaming/emergency memory paths).
 6. Verify controls on hardware, then audio (NDSP) and memory headroom.
 
+## GPU-lit cache hits and present-pass uniforms (2026-11-18, Azahar, 96 MiB `mid` profile)
+
+Profile route, GPU lighting build: with lighting on the GPU, `camera_show` (the present pass, 20.5 ms/it) and
+`render_scene` (21.9 ms/it) lead. Lit preparation still cost up to 28 ms per busy frame although the lit cache served
+~90% of the vertices; profile-build timers inside `lit_range` (`Citro3D lit split` line) showed the hits were the cost:
+hashing the source vertices for the lookup 7.9 ms, near screening of the hit's stored vertices 4.9 ms, misses 10.1 ms,
+rest 5.9 ms. Changes: the lookup hash runs in four interleaved FNV lanes (every byte still hashed: car damage edits
+vertices in place), and each non-skinned entry keeps the bounds of its stored positions, so a hit whose nearest box
+corner is in front of the near plane skips the per-vertex loop (non-finite data and crossing boxes take the old loop).
+Per call in Azahar: hit screening 14 -> 7.4 us, hash ~10% (Azahar does not model the ARM11 multiply stall the lanes
+avoid). adapter-equiv now also runs with HLE_3DS_GPU_CLIP=1 (the 3DS builds' setting; it had only covered 0) and
+compares a hit's screen flags with an uncached conversion under 8 further cameras per case: 1,362 box-decided, 1,038
+fallback, 0 mismatches.
+
+Emulator A/B runs need `x_disc_async=0`: the async disc reader makes the scripted route depend on real-time read
+completion (two runs with it differed by 37% in iterations and in pure game zones). With it off, two runs of different
+binaries gave 314/314 identical screenshots.
+
+Zero-copy cache hits (`HLE_3DS_ZERO_COPY`, default 1 in GPU-light builds): cache entries are allocated in linear
+memory (adapter storage hooks), flushed once when stored and pinned for two frames (the next frame's conversions run
+while the GPU may still draw the previous one); the present pass binds a hit's entry as the vertex buffer instead of
+copying it into the frame buffer. Same deterministic route (x_disc_async=0), Azahar: main loop 101.0 -> 95.6 ms/it,
+camera_show self 20.3 -> 15.9 ms/it, submit 9.8-16.7 -> 7.1-11.4 ms per frame (world draw calls +0.2-0.9 ms for the
+rebinding). Screenshots: 315/316 identical; the other (frame 1320) differs where the copy build had hit the frame
+vertex capacity (capacity-dropped 353 -> 0: hits no longer use frame-buffer space). A control build with only the
+heap change (zero-copy off) was 316/316 identical to the baseline. Minimum linear free over the route 9.7 MiB
+(mid plan now 23 MiB linear). adapter-equiv checks the two-frame pin (a mutation to one frame is caught).
+
+Rejected (again): skipping uniform sets equal to Citro3D's shadow copy (first set of each register always uploaded).
+Same deterministic route: submit and world draw calls equal within 0.2 ms, screenshots identical. Reverted.
+
+Not tried: building the translated code with LLVM/clang instead of devkitARM GCC. clang rejects `-mword-relocations`
+outright; a trial needs a separate generated-object build and deterministic scene checks, and the earlier -O3
+experiment found no gain.
+
 ## Ideas reviewed and not used
 
 * github.com/sammwyy/gtasands (a Nintendo DS demake): different approach, no license; only the idea of an explicit
   per-frame render budget was borrowed.
 * REGTA 3DS port: only its button-mapping/texture-byte-order conventions were observed; no code reused.
+* github.com/ponuno/PICASR-FSR-for-3DS (FSR-style upscaling on the PICA200): parked idea, not started. It only pays
+  off when the GPU is the bottleneck, and hardware logs show the opposite (FrameBegin GPU wait 0 ms; ~120 ms of game
+  and conversion code per iteration). The repository has no licence, so its code cannot be used; if GPU lighting
+  later makes the GPU the limit, an own reduced-resolution render + upscale based on AMD FSR 1 (MIT) is the route.
+
+
+## Hardware shader diagnostics (2026-11-17)
+
+Owner New 3DS tests complete the game-free probe's simple shader and texture-0
+stages, then time out at the first production-shader draw (stage 3). A branch-free
+fog shader also times out at stage 3. This refutes flow-control removal as a
+sufficient fix; the underlying GPU stall is still unresolved.
+
+A twelve-stage split probe now separates texture-W mapping with vector writes,
+component writes and fog arithmetic with ordinary mapping. Its packaged CXI
+passes isolated New-mode Azahar; hardware is pending. A full-game mode-2 shader
+bypasses texture-W/fog entirely, retains CPU lighting/skinning and CPP integration,
+and finishes a 120-second New-mode Azahar startup run at frame 2945. Fog is
+intentionally absent in that diagnostic. Both CIA outputs stay private/ignored;
+see HANDOFF.md for hashes, exact limits and next hardware steps.
+
+
+### Compact-profile exit 4 (2026-11-17)
+
+The owner's safe-shader CIA stopped before drawing with normal-heap exhaustion
+allocating guest thread 3's 128 KiB host stack. New hardware had a constrained
+allowance and selected compact resources (43,544 KiB normal / 8,192 KiB linear).
+The exact failure was reproduced using the packaged CXI in Old-mode Azahar.
+Compact CPU/GPU frame capacity is now 32,768 vertices, and its optional world
+cache is capped at 512 KiB, saving 2,688 KiB normal and 1,408 KiB linear memory.
+The same constrained test then completed its 120-second cap, exit 0, frame 2991,
+489 main-loop iterations, no HANG/fatal lines. All 19 host checks and three ARM
+profile checks pass. Full-profile resources are unchanged. Physical retest is
+pending; smaller compact capacity can omit meshes or cause cache eviction. The
+original hardware shader stall is still open.
+
+
+## b107 hardware / b108 candidates (2026-11-17)
+
+Later physical observations supersede the historical opening disclaimer above:
+the owner reports real gameplay and working HOME/suspend/resume in b107, but
+vanishing models, rare minimap flicker and crackly audio persist. No stable-FPS
+or complete-playability claim is supported. Hardware still receives compact
+memory. The split probe completes vector-output stage 3 and times out after
+component-output stage 4.
+
+b108 packs small SPU PCM chunks into complete NDSP buffers and increases frame
+capacity to 49,152 only on constrained New hardware with sufficient measured
+heaps. Safe shader retained. Host audio regression and all three ARM profiles
+pass; forced-64-MiB New-mode emulator runs over three minutes into the world.
+The corrected vector/fog probe passes all twelve emulator stages. Both candidates
+are staged for owner testing; neither change has physical validation yet.
+See HANDOFF.md for exact artifacts, limitations and reproduction.
+
+
+### b113 correctness follow-up (2026-11-18, Azahar only)
+
+Cache pins now advance only after the present's GPU completion wait. Empty flips
+reset CPU frame bookkeeping without aging in-flight references. The near-box shortcut
+retains the per-vertex fallback around float cancellation using a conservative margin.
+Memory-card close status is checked before staged-save promotion; pending writers
+retain prior write/close errors, including interleaved operations. These fix the three
+confirmed overnight review findings; they are not new performance claims.
+
+Regression evidence: 22 host cases, 0 adapter-equivalence mismatches in clip=0/1,
+six existing card modes, buffered-fclose error injection (data/empty/interleaved),
+three rejected bug mutations, 11 selected Python tests, three ARM11 model profiles.
+The New-profile Azahar route reached its 420-second cap and 3,974 iterations. Its
+12 pinned texture refusals match the saved b112 route; that issue remains open.
+Azahar's rebuilt SD-file probe passes 38 checks. Old64 reaches world frame 1440
+with 43,460 KiB normal / 8,192 KiB linear, adapter error 0 (intentional stop).
+Actual safehouse save/load, physical GPU timing and hardware shader compatibility
+remain unverified. See HANDOFF.md for release boot and staging outcomes.
+
+### b114/b115 follow-up and open-street validation (2026-11-18)
+
+b114 retains a submitted texture snapshot while preparing a safe replacement;
+the original matched New-profile route's pinned refusals fell from 12 to 0.
+b115 adds a validated lookup hint: the earlier matched ORIGINAL-route comparison
+showed a small emulator-only world mean change, 84.1 to 83.1 ms between presents.
+Neither observation establishes physical-console performance or playability.
+
+The developer profile route now uses ordinary stick input toward outdoor
+waypoints, with retreat when obstructed, rather than entering the dark covered
+yard. Its final 420-second New-mode Azahar run completed with 21 captures,
+112/121 sampled intervals moving after handoff, and no observed death/respawn.
+All sampled texture-failure, omission, capacity-drop and adapter-error counters
+were zero. Late captures nevertheless show missing ground/building surfaces and
+floating roof fragments: visual correctness remains unresolved despite those
+zero counters. Do not compare new-route timings against the old-route baseline.
+
+All four b115 release same-ELF emulator CXIs (Old64 safe and the three existing
+New variants) reached rendered 3D scene frame 1440; these were boot checks.
+The CIAs and notes were staged on the owner's existing SD with matching
+source/read-back hashes, keeping older builds. No scripted input implementation
+is linked into releases. Isolated settings and the source shader were restored.
+Host regressions, both adapter clip modes, selected Python tests and all three
+native ARM model checks passed. Physical GPU compatibility, actual in-game save/
+load, audio quality and the observed geometry gaps still require validation.

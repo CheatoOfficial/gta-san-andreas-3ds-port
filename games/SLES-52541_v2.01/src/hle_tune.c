@@ -94,7 +94,10 @@ static void opt_set(const char *k, const char *v)
 
 static void opt_load(void)
 {
-#ifdef HLE_PSP
+    /* The 3DS reads ps2rc.cfg like the PSP. Until b120 it took the host branch (environment variables, which the 3DS
+       does not have), so the card's draw_distance / peds / traffic / fog / drive_distance preset was never applied:
+       every 3DS build ran the original draw distance and densities ("tune: ... original game (nothing written)"). */
+#if defined(HLE_PSP) || defined(HLE_3DS)
     for (int ci = 0; ci < hle_cfg_count(); ci++)     /* the shared table (hle_cfg.c), whole file */
         if (!strncmp(hle_cfg_key(ci), "tune_", 5)) opt_set(hle_cfg_key(ci) + 5, hle_cfg_val(ci));
 #else

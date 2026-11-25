@@ -274,7 +274,13 @@ def patch(text, mode="host", alias="inline", maskbase=False):
     return "\n".join(out)
 
 
-Y_LEVERS = ("mb", "mbk", "mbb", "be", "ca", "ca2", "gctx", "gctx1")  # speed levers, off by default; mb = mbk + mbb
+Y_LEVERS = ("mb", "mbk", "mbb", "be", "ca", "ca2", "ca3", "aiq", "gctx", "gctx1")  # speed levers, off by default; mb = mbk + mbb
+# with ca3, GCC (counting each asm line as an instruction) stopped inlining F5 in big functions: 4368 call sites
+Y_F5_OLD = "static inline float F5(uint32_t raw) { return u2f(f_in5(raw)); }"
+Y_F5_NEW = "static inline __attribute__((always_inline)) float F5(uint32_t raw) { return u2f(f_in5(raw)); }"
+# lever "aiq": the 128-bit LQ / SQ accessors always inlined (GCC kept them out of line: ~3200 call sites per build)
+Y_AIQ = (("static inline void rmb_lq(R5900Mem m,", "static inline __attribute__((always_inline)) void rmb_lq(R5900Mem m,"),
+         ("static inline void rmb_sq(R5900Mem m,", "static inline __attribute__((always_inline)) void rmb_sq(R5900Mem m,"))
 Y_MB_OLD = "#define RMB_PTR(m, b, o) ((m).ram + ((uint32_t)(b) & (m).mask) + (int32_t)(o))"
 Y_MB_NEW = """/* lever "mb": the window mask is the constant RT_Y_MASK (every R5900Ctx of the HLE has ram_mask =
    HLE_RAM_SIZE - 1; Allegrex: ext, no mask register, no load of c->ram_mask) and ram + (base & mask) goes through an
@@ -340,6 +346,28 @@ static inline __attribute__((always_inline)) uint32_t f_in5(uint32_t x) {
     __asm__(".set push\\n\\t.set noat\\n\\text $1, %1, 0, 31\\n\\tmin $1, $1, %2\\n\\text $25, %1, 23, 8\\n\\t"
             "movz $1, $0, $25\\n\\tins %0, $1, 0, 31\\n\\t.set pop"
             : "=r"(r) : "r"(x), "r"(F_FMAX), "0"(x) : "$25");
+    return r;
+}"""
+# lever "ca3": the ARM (3DS) counterpart of ca2 - branch-free with conditional execution, one temporary, single output
+# (CSE-able like the C form). GCC's ARMv6 code for the C form loads 0x7F800000 and FMAX, branches on the exponent test
+# and selects with cmp / movlt / movge / sub / add.
+Y_CA3_F_NEW = """/* lever "ca3" (ARM only): the same clamp in 6 ARM instructions, no branch - t = |x|; t < 0x00800000 (exponent 0)
+   -> sign of x only; t > FMAX (exponent 255) -> sign of x | FMAX; otherwise x unchanged. Equal to f_in5 for every x:
+   exponent 0: x + (0 - |x|) = sign; exponent 255: x + (FMAX - |x|) = sign | FMAX; else min(|x|, FMAX) = |x|. The two
+   conditions are exclusive (the second compare sees the original t, and t < 0x00800000 <= FMAX). A constant x keeps the
+   C form (folded). */
+static inline __attribute__((always_inline)) uint32_t f_in5_c(uint32_t x) {
+    int32_t a = (int32_t)(x & 0x7FFFFFFFu);
+    int32_t m = a < (int32_t)F_FMAX ? a : (int32_t)F_FMAX;
+    m = ((x >> 23) & 0xFFu) ? m : 0;
+    return x + (uint32_t)(m - a);
+}
+static inline __attribute__((always_inline)) uint32_t f_in5(uint32_t x) {
+    if (__builtin_constant_p(x)) return f_in5_c(x);
+    uint32_t r;
+    __asm__("bic ip, %1, #0x80000000\\n\\tcmp ip, #0x00800000\\n\\tandlo %0, %0, #0x80000000\\n\\t"
+            "cmp ip, %2\\n\\tandhi %0, %0, #0x80000000\\n\\torrhi %0, %0, %2"
+            : "=r"(r) : "0"(x), "r"(F_FMAX) : "ip", "cc");
     return r;
 }"""
 Y_CA_V_OLD = """VU0_INLINE uint32_t vu0_clamp(uint32_t x)
@@ -422,6 +450,19 @@ def patch_y(text, levers, mode):
         for old, new in ((Y_CA_F_OLD, Y_CA2_F_NEW), (Y_CA_V_OLD, Y_CA_V_NEW.replace('lever "ca"', 'lever "ca2"'))):
             if text.count(old) != 1:
                 raise SystemExit("patch_rt_header: --y ca2: %r not found exactly once" % old.split("\n")[0])
+            text = text.replace(old, new)
+    if "ca3" in levers:
+        if mode == "host" or "ca" in levers or "ca2" in levers:
+            raise SystemExit("patch_rt_header: --y ca3 is ARM code (--mode psp|check, 3DS target) and excludes ca / ca2")
+        # (Y_F5_NEW, F5 always inlined, measured with aiq in b135: +0.16% ms/present in Azahar - not applied)
+        for old, new in ((Y_CA_F_OLD, Y_CA3_F_NEW), (Y_CA_V_OLD, Y_CA_V_NEW.replace('lever "ca"', 'lever "ca3"'))):
+            if text.count(old) != 1:
+                raise SystemExit("patch_rt_header: --y ca3: %r not found exactly once" % old.split("\n")[0])
+            text = text.replace(old, new)
+    if "aiq" in levers:
+        for old, new in Y_AIQ:
+            if text.count(old) != 1:
+                raise SystemExit("patch_rt_header: --y aiq: %r not found exactly once" % old)
             text = text.replace(old, new)
     if "be" in levers:
         if text.count(Y_BE_OLD) != 1:

@@ -57,6 +57,7 @@
 #ifdef HLE_3DS
 #include "hle_cfg.h"
 #include "hle_3ds_gfx.h"
+#include "hle_3ds_profile.h"
 #endif
 #include <stdlib.h>
 #include <math.h>
@@ -126,6 +127,14 @@ int w3d_opt_guest = 0;                    /* PSP: skip the translated node for t
 #else
 int w3d_opt_guest = 1;                    /* host: keep the guest's timeline identical to the boot gate */
 #endif
+/* w3d_gband: 1 = partly visible boxes outside the PSP GE's guard band take the CPU clipper; 0 (3DS) = a box wholly
+   in front of the near plane skips the guard band and the GPU clips it in X / Y. Boxes crossing the near plane keep
+   the CPU clipper either way. */
+#ifdef HLE_3DS
+int w3d_opt_gband = 0;
+#else
+int w3d_opt_gband = 1;
+#endif
 #define GUARD_X 8.0f                      /* |x_ndc| < 2048 / 240 = 8.53 */
 #define GUARD_Y 9.5f                      /* |y_ndc| < 1365 / 136 = 10.04 (the GE's Y span limit 0xAAAA, measured) */
 #define NEAR_SAFE 1.01f                   /* CPU near plane, a bit in front of the GE's (w3d_gnear=0) */
@@ -143,6 +152,7 @@ void w3d_cfg(const char *k, const char *v)
     else if (!strcmp(k, "w3d_afail")) w3d_opt_afail = x;
     else if (!strcmp(k, "w3d_light")) w3d_opt_light = x;
     else if (!strcmp(k, "w3d_gnear")) w3d_opt_gnear = x;
+    else if (!strcmp(k, "w3d_gband")) w3d_opt_gband = x;
     else if (!strcmp(k, "w3d_dnq")) w3d_opt_dnq = x;
     else if (!strcmp(k, "w3d_rebake_us")) w3d_opt_rebake_us = x;
     else if (!strcmp(k, "w3d_chunk")) w3d_opt_chunk = x;
@@ -227,6 +237,9 @@ static uint32_t samp_ctr;
 static uint32_t conv_max_us, u_rebake_frame;
 uint64_t w3d_u_lit_conv;                  /* hle_w3d_lit.c: conversion time of the lit / skinned meshes */
 extern uint64_t hle_hitch_mesh_us __attribute__((alias("w3d_u_lit_conv")));   /* the core's hitch source "mesh" */
+
+static uint32_t ent_gen;                  /* Ent.gen: the last value handed out */
+uint32_t w3d_ent_gen_next(void) { return ++ent_gen; }
 
 /* ------------------------------------------------------------------ the arena (first fit, coalescing, 64-byte units) */
 static uint8_t *arena;
@@ -394,7 +407,7 @@ int w3d_arena_get_for(Ent *e, uint32_t bytes, uint32_t *off)
 
 int w3d_arena_get(uint32_t bytes, uint32_t *off) { return w3d_arena_get_for(NULL, bytes, off); }
 
-#ifndef HLE_PSP
+#if !defined(HLE_PSP) && !defined(HLE_3DS)   /* host only (it scans every block and entry per conversion) */
 /* host check: every entry with a block owns exactly that block, every used block's owner points back to it */
 static void arena_check(const char *where)
 {
@@ -1075,6 +1088,7 @@ static int convert(Ent *e, uint32_t cap, int strip, const ColP *cp)
     }
     if (!ok) return 0;
     e->ckey = col_key(cp);
+    e->gen = ++ent_gen;
     arena_check("convert");
     w3d_plat_flush(arena + e->off, e->bytes);
     st_conv++;
@@ -1090,6 +1104,7 @@ static int convert(Ent *e, uint32_t cap, int strip, const ColP *cp)
 static uint64_t st_rebake_mismatch;
 static int rebake(Ent *e, const ColP *cp, uint8_t *dst)
 {
+    if (dst == arena + e->off) e->gen = ++ent_gen;   /* before any write: a failed re-bake may leave it half done */
     if (parse_chain(e->data, e->strip) <= 0) return 0;
     if (dst != arena + e->off) memcpy(dst, arena + e->off, e->vbytes);   /* the copy needs the positions / UVs too */
     uint32_t got;
@@ -1248,6 +1263,9 @@ int w3d_classify_box(const float *bmin, const float *bmax, const M43 *m)
     if (v + rz < 0.0f) return CL_CULL;
     fr_in &= v - rz >= 0.0f;                                                  /* Z <= far */
     if (fr_in && w3d_opt_gnear) return CL_HW | CL_INSIDE;   /* entirely visible (so inside the guard band too) */
+    /* w3d_gband=0: a box wholly in front of the near plane goes to the GPU, which clips X / Y; one crossing the
+       near plane keeps the CPU clipper (the GPU path would redo fogged ones on the CPU, measured slower in b151) */
+    if (!w3d_opt_gband && w3d_opt_gnear && Z - cam.near_z - rz >= 0.0f) return CL_HW;
     /* the guard band (and, w3d_gnear=0, the safe near plane): every corner inside all -> the GE draws it (the guard
        planes pass through the eye, so their inside is w >= 0: a corner behind the eye is never "inside") */
     const float gxp = GUARD_X + 1.0f, gxm = GUARD_X - 1.0f, gyp = GUARD_Y + 1.0f, gym = GUARD_Y - 1.0f;
@@ -1457,7 +1475,7 @@ static inline __attribute__((always_inline)) void cpu_tri(const Ent *e, const ui
 {
     if (a->oc & b->oc & c->oc & 0x3F00) return;   /* outside one frustum plane */
     unsigned any = (a->oc | b->oc | c->oc) & 0x1F;
-#ifndef HLE_PSP
+#if !defined(HLE_PSP) && !defined(HLE_3DS)   /* host only: per-vertex / per-triangle checks, logged only */
     if (!any) {                                   /* host check: an accepted triangle lies in the guard pyramid */
         static int diag_acc = 6;
         const TV *t3[3] = {a, b, c};
@@ -1494,7 +1512,7 @@ static void cpu_range(const Ent *e, const uint8_t *verts, const M43 *m, const W3
     const uint32_t stride = e->fmt == W3D_FMT_UV16 ? 16u : 20u, poff = e->fmt == W3D_FMT_UV16 ? 8u : 12u;
     float zs = x.zs;
     uint32_t k = k0, nv = 0, ntri = 0;
-#ifndef HLE_PSP
+#if !defined(HLE_PSP) && !defined(HLE_3DS)   /* host only: per-vertex / per-triangle checks, logged only */
     {
         static int diag_k = 6;
         uint32_t span = 0;
@@ -1641,9 +1659,18 @@ static void draw_classified(Ent *e, const M43 *M, const uint8_t *vover, int whol
     mv.fmt = e->fmt; mv.prim = e->strip ? W3D_PRIM_STRIP : W3D_PRIM_LIST;
     mv.stride = e->fmt == W3D_FMT_UV16 ? 16 : 20;
     mv.ubase = e->ubase; mv.vbase = e->vbase;
+#ifdef HLE_3DS
+    const uint32_t version = vover ? 0u : e->gen;   /* a re-baked copy (vover) has no generation: hashed */
+#endif
     if (whole) {                    /* the whole mesh on the GE: one CALL of its sub-list */
         set_world(1);
+#ifdef HLE_3DS
+        w3d_citro3d_content_version = version;
+#endif
         w3d_be_mesh(&mv, vover);
+#ifdef HLE_3DS
+        w3d_citro3d_content_version = 0;
+#endif
         st_tris_hw += e->ntris;
         return;
     }
@@ -1656,7 +1683,7 @@ static void draw_classified(Ent *e, const M43 *M, const uint8_t *vover, int whol
         if (chcls[q] == CL_HW) {
             uint32_t r = q, npr = 0;
             while (r < nch && chcls[r] == CL_HW) { st_tris_hw += chs[r].ntris; npr += chs[r++].nprims; }
-#ifndef HLE_PSP
+#if !defined(HLE_PSP) && !defined(HLE_3DS)   /* host only: per-vertex / per-triangle checks, logged only */
             {   /* host check: the run's PRIMs consume exactly its chunks' vertices, all inside their boxes */
                 static int diag_run = 8;
                 uint32_t vend = r < nch ? chs[r].first_vert : e->nverts, sum = 0;
@@ -1679,7 +1706,13 @@ static void draw_classified(Ent *e, const M43 *M, const uint8_t *vover, int whol
             }
 #endif
             set_world(1);
+#ifdef HLE_3DS
+            w3d_citro3d_content_version = version;
+#endif
             w3d_be_range(&mv, vover, chs[q].first_vert, mv.sub + 1 + chs[q].first_prim, npr);
+#ifdef HLE_3DS
+            w3d_citro3d_content_version = 0;
+#endif
             q = r;
         } else {
             if (chcls[q] == CL_CPU && !replay) cpu_range(e, vb, M, &mv, chs[q].first_prim, chs[q].nprims, chs[q].first_vert);
@@ -1982,6 +2015,15 @@ static int w3d_atomic(R5900Ctx *c)
     {
         static unsigned logged_frame = ~0u, logged_atomics;
         const unsigned diag_frame = hle_3ds_gfx_frame_for_draw();
+        /* the game's colour inputs every 240 frames, so bright and dark scenes can be compared in one run */
+        static unsigned colour_frame = ~0u, colour_atomics;
+        if (diag_frame % 240u == 0u) {
+            if (colour_frame != diag_frame) { colour_frame = diag_frame; colour_atomics = 0; }
+            if (colour_atomics < 3u) {
+                LOG("Citro3D diag colour frame %u #%u: dn=%d balance=%.3f b8=%u amb=%02x%02x%02x gmod=%d meshes=%u\n",
+                    diag_frame, colour_atomics++, dn, bal, cp.b8, amb3[0], amb3[1], amb3[2], gmod, nmesh);
+            }
+        }
         if (diag_frame == HLE_3DS_CAPTURE_START_FRAME) {
             if (logged_frame != diag_frame) { logged_frame = diag_frame; logged_atomics = 0; }
             if (logged_atomics < 12u) {
@@ -2861,9 +2903,15 @@ HLE_FN(mesh_node_body)
     if (dump_f) dump_atomic(c);
 #endif
     if (!w3d_opt_on) { st_why[WHY_OFF]++; GUEST_FN(mesh_node_body)(c); return; }
-    /* W3D_BB_LEAN: the hook's clock (a system call per read) on 1 call in 8, scaled x 8 */
+    /* the hook's clock (a system call per read on the 3DS, ~353 ticks in Azahar) on 1 call in 8, scaled x 8: always
+       on the 3DS (stats only), elsewhere with W3D_BB_LEAN */
     static uint32_t bb_hctr;
-    int lean = (w3d_opt_bb & W3D_BB_LEAN) != 0, timed = !lean || (++bb_hctr & 7u) == 0;
+#ifdef HLE_3DS
+    const int lean = 1;
+#else
+    const int lean = (w3d_opt_bb & W3D_BB_LEAN) != 0;
+#endif
+    int timed = !lean || (++bb_hctr & 7u) == 0;
     uint32_t t0 = timed ? w3d_plat_us() : 0;
     uint64_t a0 = c->r[4].d[0], a1 = c->r[5].d[0];
     in_hook = 1;
@@ -2985,6 +3033,12 @@ void hle_w3d_init(void)
 #endif
     if (w3d_opt_kb < 128) w3d_opt_kb = 128;
     if (w3d_opt_kb > 4096) w3d_opt_kb = 4096;
+#ifdef HLE_3DS
+    /* The converted world cache is optional; leave normal heap for audio/guest stacks
+       on constrained launches. Existing cache eviction handles the smaller arena. */
+    if ((unsigned)w3d_opt_kb > hle_3ds_active_profile->world_cache_kb)
+        w3d_opt_kb = (int)hle_3ds_active_profile->world_cache_kb;
+#endif
     if (w3d_opt_chunk < 24) w3d_opt_chunk = 24;
     if (w3d_opt_chunk > 960) w3d_opt_chunk = 960;
     w3d_opt_chunk -= w3d_opt_chunk % 3;          /* triangle-list prims of whole triangles */
@@ -3090,7 +3144,11 @@ void hle_w3d_report(void)
         "hook clock %s\n", w3d_opt_bb, (unsigned long long)st_bb_ltm_native, (unsigned long long)st_bb_ltm_guest,
         (unsigned long long)st_bb_texc_hits, (unsigned long long)st_bb_texc_miss, (unsigned long long)st_bb_litprep,
         f3d_frames ? (double)u_bb_litprep / 1e3 / (double)f3d_frames : 0.0,
+#ifdef HLE_3DS
+        "sampled 1 in 8 (hook ms are estimates)");
+#else
         (w3d_opt_bb & W3D_BB_LEAN) ? "sampled 1 in 8 (hook ms are estimates)" : "on every call");
+#endif
     me_report(f3d_frames);
     w3d_be_report();
 #ifndef HLE_PSP
