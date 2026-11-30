@@ -78,6 +78,20 @@ Forced New-model builds refuse old hardware with an explanatory message. New 3DS
 Camera movement is digital. Circle Pad Pro is not required and is not integrated by this profile.
 Release builds are needed to test physical controls; profile builds use the scripted input route.
 
+### Installable Old-mode artifact (2026-12-01)
+
+Until now the Old lane was the universal 3DSX only. A release build for the Old models now exists:
+
+| Artifact | What it is | SHA-256 |
+|---|---|---|
+| `ps2rc-sa-b164-old-legacy64.cia` | installable CIA: `MODE=release MODEL=old3ds` (compact profile compiled in) with the 64 MiB Old-compatible exheader (`release-old64.rsf`) and the standard icon | `ea17eb07...ac192fee` |
+| `ps2rc-3ds-old3ds-release.3dsx` | the same build as a Homebrew Launcher file | `fca722ce...269c9fd02d` |
+
+Smoke-tested in Azahar's Old-model mode: `old_profile=1 new_hardware=0 heap_KiB=44340 linear_KiB=8192`, the game
+reached the world and drew (frame 2520, 9,964 triangles, 211 batches), texture cache 841/2048 KiB with **zero decode
+failures**. Not yet run on a real Old 3DS or 2DS - that remains the acceptance step.
+
+
 ### Measured with the compact profile (2026-12-01)
 
 The compact profile was measured end to end on the same deterministic 420-second city route used for the New-model
