@@ -1,5 +1,31 @@
 # 3DS port status and measurements
 
+## Continuation (2026-12-01, later): the frame-rate ladder, and the recommended preset soaked for 30 minutes
+
+The shipped source is unchanged (b164). What changed is the settings knowledge: every preset below was measured on the
+deterministic route with all keys given explicitly, and the recommended one then survived a 30-minute soak.
+
+| Preset | ms/present | presents/s |
+|---|---|---|
+| Quality (shipped defaults) | 52.11 | 19.2 |
+| Population emptied only (shipped view, textures, shadows) | 46.38 | 21.6 |
+| **Recommended** (short view, drive cut, empty streets, full textures, shadows) | **41.32** | **24.2** |
+| **Performance** (the same, shadows off) | **40.03** | **25.0 - the game's own PAL limit** |
+| Busy (recommended + `peds=10 traffic=10`) | 42.98 | 23.3 |
+| Old 3DS: balanced / minimum | 51.34 / 46.20 | 19.5 / 21.6 |
+
+* The population is the single large lever; shortening the view or the LOD, or dropping shadows, is 2.3 ms *slower* on
+  its own (the game streams heavier models for a shorter view), so presets cannot be composed by adding rows up.
+* `textures=low` is free either way, so every preset uses full textures.
+* 30 fps needs 33.3 ms and 60 fps 16.7 ms. With the frame cap removed the floor is 39.3 ms/frame - the game's own
+  per-iteration code - so neither is reachable by settings.
+* **Stability:** the recommended preset ran the full 1800 s soak with the async disc reader: `validate-soak.py` accepted
+  on all eight checks (zero sampled render errors, zero texture failures), sustaining **25.0 presents/s** over the
+  session (45,120 presents / 1805 s), textures at 1915/9216 KiB with 0 failures. The earlier b164 soak validated the
+  defaults; this one validates the preset.
+* Details, presets and reproduction commands: [3DS_PRESETS.md](3DS_PRESETS.md).
+
+
 ## Continuation (2026-12-01): the two "move the work elsewhere" levers, measured and closed
 
 Shipped state unchanged: b164 at **52.13 ms/present** on the deterministic 420-second street route (pixel-identical to
