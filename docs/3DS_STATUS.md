@@ -125,21 +125,26 @@ Docker mode on this PC (Docker Desktop was not running), `doctor --fix` on a mac
 
 ![Main loop time per iteration in Azahar](img/performance.svg)
 
-| Step | Between presents | Main loop / iteration |
-|---|---|---|
-| Baseline | ~336 ms (~3 fps) | 330-650 ms |
-| Vertex-converter optimisation (strip cache, hoisted lighting maths): 231 -> 128 ms per 3D frame in the hook | ~335 ms | ~347 ms |
-| Static-vertex budget 20,000/frame (`--vert-budget 20000`) | 228-246 ms (~4 fps) | 175-275 ms |
+Current numbers (build b164, 2026-12-01). The oldest figures elsewhere in this document (336 ms, ~3 fps) are the b1xx
+starting point and are kept only as history.
 
-* The game targets 25 fps (40 ms per iteration). Game logic is small (~35 ms/iteration).
-* Largest remaining cost: two guest zones (`render_scene` and `camera_show`, ~120-320 ms and ~140-240 ms self time per
-  iteration). They have no zoned children yet; the cause is not attributed.
-* Citro3D submission is cheap (FrameBegin wait ~8-14 ms, submit 2-25 ms, FrameEnd 0.4 ms); the time is between presents.
-* CPU vertex conversion: static ~0.8 us/vertex (40-65k vertices/frame uncapped), lit/skinned ~1.6 us/vertex.
-  That is ~650 cycles per simple transform, implausibly high for real hardware, which is why we want a hardware log.
-* Frame time also worsens over a run (e.g. 124 -> 718 ms between presents); cause unknown.
-* The vertex budget skips whole meshes in draw order (not by distance); the one capture checked still looked intact.
-* The Azahar-only draw-distance/detail preset (`ps2rc.cfg`) did not improve frame time.
+| Configuration | ms per present | presents/s |
+|---|---|---|
+| Shipped defaults (`draw_distance=40 detail=70 shadows=1`) | 52.1 | 19.2 |
+| Recommended preset (`draw_distance=30 detail=55 shadows=0`) | 40.0 | **25.0 - the game's own PAL limit** |
+| Minimum geometry (the floor) | 40.0 | 25.0 |
+| The same, frame cap removed (`fps_cap=60`) | 39.3 | 25.4 - the CPU floor |
+
+* The frame is CPU-bound: `FrameBegin` wait is 0.0 ms, submit ~4.5 ms, FrameEnd 0.3 ms. The rest is the game's own code
+  (script VM ~7.8 ms/iteration, world traversal ~7.5, scene render ~4.9, entity render ~3.4, disc streaming ~4.5) plus
+  the port's 3D hook (10.5 ms per 3D frame at the defaults, 5.5 with the preset).
+* 30 fps needs 33.3 ms and 60 fps 16.7 ms. The measured floor is 39.3 ms, so neither is reachable by settings; the
+  arithmetic, the presets and the visual trade-offs are in [3DS_PRESETS.md](3DS_PRESETS.md), and every lever measured
+  and rejected is in [3DS_PERFORMANCE.md](3DS_PERFORMANCE.md).
+* Disc streaming (~4.5 ms/iteration) is per-call emulated-FS latency (~5 ms per read, ~17 ms per open), not bandwidth:
+  8446 reads of ~24 KiB over the route, only 3.5% of them sequential continuations.
+* The Old-model compact profile measures 51.3 ms (19.5/s) with its balanced preset and 46.2 ms (21.6/s) at minimum
+  geometry, with zero texture failures and zero omissions. Azahar's Old mode cannot prove Old-hardware speed.
 
 ## Not verified
 
