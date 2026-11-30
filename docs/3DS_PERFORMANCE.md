@@ -27,6 +27,15 @@ The renderer's own split, per 3D frame: `lit/skinned` 3.36, `state + draw comman
 About 315 world draw calls per present for ~18.5k triangles: roughly one draw per mesh (193 meshes per 3D frame),
 which is scene content, not a bug.
 
+## Frame-rate presets (measured 2026-12-01)
+
+The frame is CPU-bound, so the only settings that buy frame time are the ones that make the game draw and simulate
+less - and they converge on the game's own cost. Measured on the route: shipped defaults 52.13 ms (19.2/s);
+`draw_distance=30 detail=55 shadows=0` **40.05 ms (25.0/s, the game's PAL limit)**; minimum geometry 40.01 ms;
+Old-model lane 64.79 -> 46.20 ms (15.4 -> 21.6/s) from the moderate to the minimum preset. With the frame cap removed
+(`fps_cap=60`) the floor is 39.3 ms/frame, so 30 fps (33.3 ms) and 60 fps (16.7 ms) are not reachable by settings. The
+full table, the copy-paste presets and the arithmetic are in [3DS_PRESETS.md](3DS_PRESETS.md).
+
 ## Closed levers (measured, with the number)
 
 | Lever | Result | Why it is closed |
