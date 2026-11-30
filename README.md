@@ -36,7 +36,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 | Long play (Azahar) | A 30-minute async-disc soak of the b153 source ran with zero sampled render or texture errors |
 | Old 3DS / Old 3DS XL / original 2DS | Supported by the same build (compact profile, smaller buffers); emulator-checked. Not yet run on real old hardware |
 
-Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md).
+Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md). Performance specifics (what a frame costs, every lever already measured and rejected, and how to run the optimisation loop): [docs/3DS_PERFORMANCE.md](docs/3DS_PERFORMANCE.md).
 
 ### Recent updates (2026-11-26, all measured in the Azahar emulator)
 
