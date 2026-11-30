@@ -98,6 +98,12 @@ traffic=10
 Keep `fog=250` and `fog_limit=80` (the shipped values) with the shorter views: they turn the shorter draw distance
 into haze instead of a wall.
 
+**Which one to pick.** If the streets must stay alive, use **Busy without shadows** (23.7 presents/s): it keeps the
+traffic and pedestrians at 40 % and full textures, costs 0.5 presents/s against the empty-street recommended set, and
+1.7-2.2 ms against the maximum. If frame rate matters more than the population, the recommended set (24.2) keeps full
+textures and shadows; if it matters most, Performance (25.0) is the game's own limit.
+
+
 ### Old 3DS (compact profile)
 
 The compact profile reacts to settings more strongly (its 8 MiB linear heap and 2 MiB texture cache are what starve
