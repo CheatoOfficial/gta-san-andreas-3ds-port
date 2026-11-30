@@ -43,6 +43,7 @@ which is scene content, not a bug.
 | `-O3`, smaller-code build, inlining the float helpers | neutral or slower | measured per build; `ca3` is the codegen lever that did work |
 | Native vector-normalize HLE (b165) | +0.016 ms | 447 static call sites, but not on a hot path |
 | Async texture decode worker, core 2 (b169) | -0.82 ms | the whole decode is only 0.60 ms/frame; the drain waits longer than decoding inline, and the shifted frame timing moves the game's streaming (450k no-slot failures, 15x invalidations) |
+| Sequential disc read-ahead (b170) | -0.136 ms | 8446 reads of ~24 KiB are random-offset (3.5% sequential); the 42 s of io is per-call FS IPC (~5 ms/read, ~17 ms/open), not bandwidth |
 | HLE the top six leaf helpers by call count (b166 probe) | max 0.12 ms per iteration | static call sites do not measure frequency |
 
 Retained from the same campaign, for reference: versioned mesh caches that never re-hash on a hit (b129/b131/b136/
