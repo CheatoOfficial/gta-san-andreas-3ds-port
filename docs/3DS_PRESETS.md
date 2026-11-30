@@ -9,7 +9,7 @@ every gate uses; the shipped artifact is about 1.75 ms/frame faster because the 
 | Model | Shipped defaults | Best measured preset | 30 fps target (33.3 ms) | 60 fps target (16.7 ms) |
 |---|---|---|---|---|
 | New 3DS (full profile) | 52.13 ms = 19.2 presents/s | **40.05 ms = 25.0 presents/s** | not reachable (floor ~39.3 ms) | not reachable |
-| Old 3DS (compact profile) | not re-measured | **46.20 ms = 21.6 presents/s** | not reachable | not reachable |
+| Old 3DS (compact profile) | not measured | **51.34 ms = 19.5 presents/s recommended** (floor 46.20 = 21.6) | not reachable | not reachable |
 
 25.0 presents/s is the game's **own PAL frame limit** (`x_pal50=1`, 2 VBlanks at 50 Hz). The New-3DS preset therefore
 runs the game at its intended full speed; the remaining ~39 ms is the game's own per-frame work, not the port.
