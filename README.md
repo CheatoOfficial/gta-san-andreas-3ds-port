@@ -26,7 +26,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 |---|---|
 | Translation + build | Works: the translated game builds as a 3DSX or an installable CIA with devkitPro |
 | Rendering | Draws the city, HUD/radar, characters, vehicles, fog, sky and cutscenes; GPU vertex lighting and skinning |
-| Speed (Azahar, New 3DS mode) | **~18-19 presents/s** on the fixed 420-second street route (52.1 ms/frame with the retained VU0 helper hooks, 53.4 ms at the b153 source, 65.5 ms at b124 before the November performance work). The game aims for 25 |
+| Speed (Azahar, New 3DS mode) | **~19-20 presents/s** on the fixed 420-second street route: 52.1 ms/frame measured on the profiling build every gate uses, of which the profiler itself is ~1.75 ms, so the shipped artifact is about 50 ms/frame (53.4 ms at the b153 source, 65.5 ms at b124 before the November performance work). The game aims for 25 |
 | Speed on real hardware (New 3DS) | Boots and plays: walking, driving, combat, missions, cutscenes, hospital respawn. Frame rate is low and is set by the console's CPU, not the GPU |
 | Input | Real buttons; New 3DS C-stick; Circle Pad Pro on Old 3DS (infrared; emulator-tested only). PS2 prompts redrawn as 3DS buttons |
 | Audio | Audible on hardware; the mixer runs at most 24 of the 48 PS2 voices |
