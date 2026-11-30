@@ -34,7 +34,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 | Suspend / exit | The HOME button suspends and resumes; quitting from the HOME Menu stops the disc reader, audio and GPU first |
 | Memory | The New 3DS CIAs request 96 MiB through the "Legacy" exheader mode. Console logs before that change showed 64 MiB; a fresh console log is needed to confirm it took |
 | Long play (Azahar) | A 30-minute async-disc soak of the b153 source ran with zero sampled render or texture errors |
-| Old 3DS / Old 3DS XL / original 2DS | Supported by the same build (compact profile, smaller buffers); emulator-checked. Not yet run on real old hardware |
+| Old 3DS / Old 3DS XL / original 2DS | Supported by the same build (compact profile, smaller buffers); emulator-checked: **19.5 presents/s** with the balanced preset (`draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10`) and 21.6 at minimum geometry, with zero texture failures or omissions. Not yet run on real old hardware |
 
 Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md). Performance specifics (what a frame costs, every lever already measured and rejected, and how to run the optimisation loop): [docs/3DS_PERFORMANCE.md](docs/3DS_PERFORMANCE.md).
 
