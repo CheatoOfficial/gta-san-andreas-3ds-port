@@ -1,5 +1,25 @@
 # 3DS port status and measurements
 
+## Continuation (2026-12-01): the two "move the work elsewhere" levers, measured and closed
+
+Shipped state unchanged: b164 at **52.13 ms/present** on the deterministic 420-second street route (pixel-identical to
+the b153 source, ~19 presents/s in Azahar), 30/30 host checks passing, four New-3DS release CIAs built and hashed
+(`b164-release-validation.json`; staging still waits for an SD card). Two further experiments were built, gated and
+rejected; both were reverted and no source file changed.
+
+| # | Candidate | Result |
+|---|---|---|
+| b169 | Texture decode on a worker thread (core 2, or core 1 at 30% via `APT_SetAppCpuTimeLimit`): the per-texel conversion split out of the cache so the worker converts between the scene traversal and the draws, source bytes copied at submit, `hle_3ds_texture_drain()` before the draws, one job in flight | **Rejected, 52.94** (0.82 ms slower). The split alone reproduced b164 exactly (52.12, +0.008, identical captures and workload), so the refactor is free. It did move the work (main-thread decode 0.602 -> 0.242 ms/frame) but the drain then waits for the worker, and the shifted frame timing moves the game's streaming: 844 decoded textures vs 2525, 449k `no_slot` failures, 32k invalidations vs 2.1k |
+| b170 | Sequential disc read-ahead: an `io_readahead` KiB window read once per sequential run (linear staging buffer), the following reads served from RAM | **Rejected, 52.26** (0.136 ms slower). The control with `io_readahead=0` reproduced b164 exactly (52.13). Only 301 of the route's 8446 game-thread reads (3.5%) continue the previous one - the streaming system reads random ~24 KiB pieces - so io stayed at 42.2 s and the 32 KiB block cache lost hits (1142 -> 661). The 42 s is per-call FS IPC latency: ~5.0 ms per `FSFILE_Read`, ~16.8 ms per open, 196 MiB at 4.7 MB/s |
+
+Also established while measuring: the New-3DS 804 MHz / L2 speedup is already enabled (`osSetSpeedupEnable`, RSF
+`CpuSpeed: 804MHz`); `hle.syscall` (1.12 ms/iteration) and `hle.memtrap` (0.93) in the profile logs are mostly the
+profiler's own `svcGetSystemTick` pair (~2.6 us per call) and are cheap in the release build; and the remaining frame
+is CPU - guest code ~35 ms (`script_run` 7.8, `camera_show` 7.5, `render_scene` 4.9, `entity_render` 3.4), the 3D
+hook 10.5 ms per 3D frame (lit 3.4, state+draw 2.1, CPU path 1.5, texture 1.0, classification 1.0), disc reads 5.1
+average, GPU wait 0 - so every remaining item is the game's own work or our inherent per-vertex/per-draw work at
+804 MHz. The unverified items listed under "Not verified" need a console, not code.
+
 ## Current continuation (2026-11-26)
 
 The accepted source (b153 plus the profile-only b159 timer sampling) has been merged to `main`. Three further
