@@ -54,16 +54,17 @@ near-safe GPU X/Y clipping (b152, 0.404 ms), the VU0 matrix x vector HLE (b164, 
 1. **Console profile data.** `ps2rc-sa-b164-gpulight-prof-legacy96.cia` writes per-function timings to
    `3ds/ps2rc-sa/session.log`. Nothing since b120 has been measured on hardware, so every remaining priority is
    inferred from Azahar. This is the cheapest real win available.
-2. **`hot_4ceff0` (3.27 ms/iteration).** The per-mesh render-pipeline setup: ~200 generated lines, six guest calls
-   and VU memory writes. An HLE means reimplementing its side effects, not just a leaf swap; high risk, needs its own
-   differential test and a long capture gate.
+2. ~~**`hot_4ceff0`**~~ **Measured and dropped (b168).** It is a call tree of real work, not dispatch overhead: its own
+   493-line body plus `fn_00369740` (6.15 us x 252/iteration = 1.55 ms) and `fn_0034eaf8` (2.30 us x 466 = 1.07 ms),
+   each with callees of their own (the DMA kick inside `fn_00369740` arrives through an indirect dispatch). An HLE of
+   the body would remove register shuffling from one node, not the work. The same verdict applies to `hot_2713b0`.
 3. **The VU0 micro program (1.32 ms/iteration).** Already translated from the game's microcode by
-   `ps2rc.vu.micro_gen` (regenerated per user, not editable). A win means changing the generator's output or the
-   runtime helpers it emits (`fdivq`/`fsqrtq`/`frsqrt`, clamps), then re-verifying the whole program.
+   `ps2rc.vu.micro_gen` (regenerated per user, not editable). -O3 on that one translation unit was measured neutral
+   (b167, -0.008 ms), so a win would need the generator's output or the runtime helpers it emits
+   (`fdivq`/`fsqrtq`/`frsqrt`, clamps) changed and the whole program re-verified.
 4. **Trapped register path (1.11 ms/iteration, 307 accesses at 3.6 us).** Every access is a safe point by design
    (virtual-time charge + scheduler check), which is what makes hardware polling loops progress. Cutting it is a
    runtime-timing change, not a mechanical one; it must be gated on identical captures *and* the game clock.
-5. **`hot_2713b0` (1.23 ms/iteration).** Large guest function with indirect calls; same class of work as (2).
 
 Not levers: the GPU (waits 0 ms, so upscalers such as PICA-SR are pointless here), the draw count (content-driven,
 see above), and the audio mixer (already limited to 24 voices and measured neutral further).
