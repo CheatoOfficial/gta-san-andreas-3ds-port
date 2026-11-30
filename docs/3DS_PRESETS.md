@@ -18,14 +18,18 @@ All the preset rows use `draw_distance=30 detail=55 drive_distance=30`; only the
 |---|---|---|---|---|---|
 | Shipped defaults (`draw_distance=40 detail=70 drive_distance=75`) | full | on | 25 / 25 | 52.11 | 19.2 |
 | Population emptied, everything else at the defaults | full | on | 0 / 0 | 46.38 | 21.6 |
-| **Performance** (maximum) | full | off | 0 / 0 | **40.03** | **25.0 - the game's own PAL limit** |
-| **Recommended** (full textures and shadows kept) | full | on | 0 / 0 | **41.32** | **24.2** |
-| **Busy** (recommended + some traffic) | full | on | 10 / 10 | 42.98 | 23.3 |
+| **Performance** (maximum) | full | off | 0 / 0 | **40.032 / 40.05** | **25.0 - the game's own PAL limit** |
+| **Recommended** (full textures and shadows kept) | full | on | 0 / 0 | **41.32** (twice) | **24.2** |
+| **Busy** (recommended + some traffic) | full | on | 10 / 10 | 42.98 / 42.95 | 23.3 |
 | Busy, shadows off | full | off | 10 / 10 | 42.22 | 23.7 |
 | View and LOD shorter, shadows off, population unchanged | full | off | 25 / 25 | 54.37 | 18.4 |
 | `drive_distance=30` + `textures=low` only, population unchanged | low | off | 25 / 25 | 52.13 | 19.2 |
-| Old profile, balanced | low | off | 10 / 10 | 51.34 | 19.5 |
+| Old profile, balanced | low | off | 10 / 10 | 51.34 / 51.35 | 19.5 |
 | Old profile, minimum | low | off | 0 / 0 | 46.20 | 21.6 |
+
+Every main row is confirmed by a repeat in a separate session (defaults 52.112 / 52.11, performance 40.032 / 40.05,
+recommended 41.32 twice, busy 42.976 / 42.952, Old balanced 51.34 / 51.35); the secondary rows are single runs.
+
 
 What the table means:
 
