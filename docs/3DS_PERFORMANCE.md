@@ -93,7 +93,6 @@ see above), and the audio mixer (already limited to 24 voices and measured neutr
   lists, so their wins (baked per-instance transforms, polygon budgets with hysteresis, per-pose cadence, 16 KiB
   streaming chunks) apply to a renderer that decides what to draw. This port runs the original game's code, so the
   equivalent mechanisms already exist inside it (the game's draw-distance/peds/traffic/detail settings, its own
-  streaming, our vertex-cache reuse). Their `div64`/fixed-point tricks are also moot: the ARM11 has VFP, and the
-  translated code has no 64-bit divides in its hot paths (checked). Two ideas from them that *did* already land here:
+  streaming, our vertex-cache reuse). Their `div64`/fixed-point tricks are also moot: the ARM11 has VFP, and the translated hot functions contain only a handful of 32-bit divides (the divide helper is a 32-bit one; 507 static call sites, but only 8 in `render_scene` and 4 in `game_process`, well under a microsecond per frame). Two ideas from them that *did* already land here:
   texture-bind de-duplication, and real-time pacing (`x_pace=2` is the 3DS release default because the port runs
   below the game's 25 fps and the clock/audio would otherwise fall behind).

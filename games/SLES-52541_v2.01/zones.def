@@ -84,7 +84,7 @@ ZONE(00123770, hot_123770, 0)                                /* ~8/it; an early 
 ZONE(0034da88, drv_34da88, 0)                               /* ~3/it */
 ZONE(0028b880, hot_28b880, 0)                                /* ~1/it */
 ZONE(00365380, drv_365380, 0)                               /* ~1.5/it */
-ZONE(00110310, VU0_matvec_110310, PZF_SAMPLE)                /* the hot 30-instruction VU0-macro helper, ~760/it */
+ZONE(00110310, VU0_matvec_110310, PZF_SAMPLE|PZF_GUEST)                /* the hot 30-instruction VU0-macro helper, ~760/it */
 ZONE(002713b0, hot_2713b0, PZF_SAMPLE|PZF_GUEST)             /* ~310/it; HOOK (x_ndd) */
 ZONE(004ceff0, hot_4ceff0, PZF_SAMPLE)                       /* ~130/it */
 ZONE(00106850, hot_106850, PZF_SAMPLE)                       /* ~200/it */
