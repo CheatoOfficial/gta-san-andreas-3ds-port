@@ -193,6 +193,12 @@ starting point and are kept only as history.
 Physical button input, audio output, sustained gameplay, missions, saving, real-hardware speed and memory (the game
 is tight: linear heap free dips under 1 MB in Azahar), and the Old 3DS family. Nothing here supports "playable".
 
+**Feature completeness (audited 2026-12-01).** A sweep of the port's own 3DS sources (`hle/3ds/**`,
+`games/**/3ds/**`, 144 files) for TODO / FIXME / XXX / HACK / "not implemented" / "stub" markers finds **none**: the 3DS
+lane has no unimplemented placeholders. The markers that do exist in the tree are all in PSP-platform modules (memory
+stick, Media Engine, PSP audio) that the 3DS build does not compile. What is unfinished is therefore verification, not
+code - the hardware list above, plus the two decisions in "Next actions".
+
 ## Old-model profile (2026-11-15)
 
 `--model old3ds` selects smaller bounded CPU/GPU buffers, a 2 MiB compact texture cache, an 8 MiB linear heap reservation
