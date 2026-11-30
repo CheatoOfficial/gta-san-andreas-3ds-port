@@ -47,8 +47,9 @@ Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STAT
   39.3 ms/frame (measured with `fps_cap=60`, whose frame-counted logic also runs at 2x speed and is marked
   experimental). 30 fps needs 33.3 ms and 60 fps 16.7 ms. Cutting geometry further does not help - the minimum-geometry
   run measured 40.01 ms, identical to the mild preset - and the AI-freeze style throttles measured *slower* (52.95 ms,
-  because they make the game stream heavier models). The Old-model lane was measured too: 64.79 ms (15.4/s) with a
-  moderate preset, 46.20 ms (21.6/s) at minimum geometry. See [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md).
+  because they make the game stream heavier models). The Old-model lane was measured too: 64.79 ms (15.4/s)
+  with a moderate preset, 51.34 ms (19.5/s) balanced, 46.20 ms (21.6/s) at minimum geometry. See
+  [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md).
 
 
 * **Performance campaign:** the fixed 420-second street route went from **65.5 to 53.4 ms per present** (about

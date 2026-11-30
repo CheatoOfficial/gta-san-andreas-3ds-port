@@ -31,8 +31,13 @@ valid target; 44 MiB heap, 8 MiB linear, 2 MiB texture cache):
 
 | Run | Settings | ms/present | presents/s |
 |---|---|---|---|
-| P | `draw_distance=20 detail=40 peds=15 traffic=15 shadows=0` | 64.79 | 15.4 |
-| **Old-min (recommended on Old)** | `draw_distance=12 detail=30 peds=0 traffic=0 shadows=0` | **46.20** | **21.6** |
+| moderate | `draw_distance=20 detail=40 peds=15 traffic=15 shadows=0` | 64.79 | 15.4 |
+| **balanced (recommended on Old)** | `draw_distance=18 detail=45 peds=10 traffic=10 shadows=0` | **51.34** | **19.5** |
+| minimum (the floor) | `draw_distance=12 detail=30 peds=0 traffic=0 shadows=0` | 46.20 | 21.6 |
+
+The Old profile reacts to settings more strongly than New 3DS (64.79 -> 51.34 -> 46.20 ms): its 8 MiB linear heap and
+2 MiB texture cache are what starve it, and a shorter view also means fewer textures to hold. All three runs held
+textures with zero failures and zero omissions.
 
 ## The two presets to copy into ps2rc.cfg
 
@@ -48,14 +53,28 @@ Old 3DS - the same idea, pushed to the compact profile's smaller memory (the sho
 which is what starves the Old profile):
 
 ```
-draw_distance=12
-detail=30
-peds=0
-traffic=0
+draw_distance=18
+detail=45
+peds=10
+traffic=10
 shadows=0
 ```
 
+That is the balanced 19.5/s setting. The floor is `draw_distance=12 detail=30 peds=0 traffic=0` at 21.6/s, but it
+empties the city (see the note below).
+
 Keep `fog=250` and `fog_limit=80` (the shipped values): they turn the short draw distance into haze instead of a wall.
+
+## What the recommended preset looks like
+
+Captured from the 3DS top screen from the preset route. The runs stream different content when the settings change,
+so this is a picture of the preset, not a pixel-for-pixel comparison with another run:
+
+![quality preset](img/preset-quality.png)
+
+The quality preset keeps the street, the nearby vehicles and the palm trees and lets the distant city fade into the
+haze. The Old presets look noticeably sparser for their shorter view: at `draw_distance=12` the city is gone and only
+the road, poles and sky remain, which is why the Old minimum is described as the floor rather than a recommendation.
 
 ## What is NOT a lever (all measured)
 
