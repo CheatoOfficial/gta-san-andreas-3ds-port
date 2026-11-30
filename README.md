@@ -26,7 +26,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 |---|---|
 | Translation + build | Works: the translated game builds as a 3DSX or an installable CIA with devkitPro |
 | Rendering | Draws the city, HUD/radar, characters, vehicles, fog, sky and cutscenes; GPU vertex lighting and skinning |
-| Speed (Azahar, New 3DS mode) | **~19-20 presents/s** on the fixed 420-second street route: 52.1 ms/frame measured on the profiling build every gate uses, of which the profiler itself is ~1.75 ms, so the shipped artifact is about 50 ms/frame (53.4 ms at the b153 source, 65.5 ms at b124 before the November performance work). The game aims for 25 |
+| Speed (Azahar, New 3DS mode) | **~19-20 presents/s** with the shipped defaults (52.1 ms/frame on the profiling build every gate uses; the profiler is ~1.75 ms of that, so the shipped artifact is about 50 ms). A measured frame-rate preset reaches **25.0 presents/s - the game's own PAL limit**: `draw_distance=30 detail=55 shadows=0`, in [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md) with the Old-3DS preset and the 30/60 fps arithmetic |
 | Speed on real hardware (New 3DS) | Boots and plays: walking, driving, combat, missions, cutscenes, hospital respawn. Frame rate is low and is set by the console's CPU, not the GPU |
 | Input | Real buttons; New 3DS C-stick; Circle Pad Pro on Old 3DS (infrared; emulator-tested only). PS2 prompts redrawn as 3DS buttons |
 | Audio | Audible on hardware; the mixer runs at most 24 of the 48 PS2 voices |
@@ -38,7 +38,18 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 
 Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md). Performance specifics (what a frame costs, every lever already measured and rejected, and how to run the optimisation loop): [docs/3DS_PERFORMANCE.md](docs/3DS_PERFORMANCE.md).
 
-### Recent updates (2026-11-26, all measured in the Azahar emulator)
+### Recent updates (2026-12-01): frame-rate presets and the performance ceiling
+
+* **The game's own PAL limit is reached.** With `draw_distance=30 detail=55 shadows=0` the fixed street route measures
+  **40.05 ms/present = 25.0 presents/s** (was 52.13 ms = 19.2 with the shipped defaults). That is the game's own
+  25 fps limit (`x_pal50=1`), i.e. full speed; the remaining ~39 ms is the game's per-frame code, not the port.
+* **30 and 60 fps are out of reach by settings, and here is the arithmetic.** With the frame cap removed the floor is
+  39.3 ms/frame (measured with `fps_cap=60`, whose frame-counted logic also runs at 2x speed and is marked
+  experimental). 30 fps needs 33.3 ms and 60 fps 16.7 ms. Cutting geometry further does not help - the minimum-geometry
+  run measured 40.01 ms, identical to the mild preset - and the AI-freeze style throttles measured *slower* (52.95 ms,
+  because they make the game stream heavier models). The Old-model lane was measured too: 64.79 ms (15.4/s) with a
+  moderate preset, 46.20 ms (21.6/s) at minimum geometry. See [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md).
+
 
 * **Performance campaign:** the fixed 420-second street route went from **65.5 to 53.4 ms per present** (about
   18.7 presents/s), an 18.5% cut, with every retained step gated on pixel-identical captures plus matching workload
