@@ -21,7 +21,7 @@ New 3DS mode, full profile, same route window (frames 1441-4440):
 | Run | Settings | ms/present | presents/s |
 |---|---|---|---|
 | baseline | `draw_distance=40 detail=70 shadows=on` (shipped defaults) | 52.13 | 19.2 |
-| **Q (recommended)** | `draw_distance=30 detail=55 shadows=0` | **40.05** | **25.0** |
+| **Q (recommended)** | `draw_distance=30 detail=55 shadows=0` | **40.05 / 40.03** (two runs) | **25.0** |
 | P | `draw_distance=20 detail=40 peds=15 traffic=15 shadows=0` | 45.64 | 21.9 |
 | D (minimum) | `draw_distance=15 detail=30 peds=0 traffic=0 drive_distance=30 textures=low shadows=0` | 40.01 | 25.0 |
 | Q with `fps_cap=60` | `draw_distance=20 detail=40 peds=15 traffic=15 shadows=0 fps_cap=60` | 39.31 | 25.4 |
@@ -64,6 +64,17 @@ That is the balanced 19.5/s setting. The floor is `draw_distance=12 detail=30 pe
 empties the city (see the note below).
 
 Keep `fog=250` and `fog_limit=80` (the shipped values): they turn the short draw distance into haze instead of a wall.
+
+## How this maps to "quality" and "performance" modes
+
+- **Quality** = the shipped defaults (`draw_distance=40 detail=70 shadows=1`): the best image the port can draw, 19.2
+  presents/s. There is no setting set that keeps that image at 30 fps - the page's floor says why.
+- **Performance** = the preset above: 25.0 presents/s, which is the game's own PAL limit, so the port runs the game at
+  full speed; the cost is a shorter view (30 % of the original draw distance instead of 40 %), simpler LOD switching
+  (55 % instead of 70 %) and no car/ped shadows.
+- Old 3DS: quality is the same defaults; performance is the balanced Old preset (19.5 presents/s) and the floor is the
+  minimum one (21.6).
+
 
 ## What the recommended preset looks like
 
