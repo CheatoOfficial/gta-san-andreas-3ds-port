@@ -152,6 +152,12 @@ settings.
 
 ## Reproducing a number
 
+The route is driven by a scripted pad that only exists in profile builds (`build-3ds.sh` sets
+`-DHLE_DEV_PAD_SCRIPTED=1` for `MODE=profile` and 0 for release), so a release build ignores the route's inputs and
+cannot be measured on it - every number here is a profile-build measurement. The shipped artifact's own frame timer
+reads the same total at the recommended preset (41.3 ms); at the shipped defaults the profiler adds about 1.75 ms.
+
+
 Pass **every** key the preset cares about (see the warning at the top):
 
 ```
