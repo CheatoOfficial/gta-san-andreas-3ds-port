@@ -89,7 +89,21 @@ remove `SD:/3ds/ps2rc-sa/` first when you reconvert).
 Staging defaults to the auto artifact. Pass `--model old3ds` or `--model new3ds` only for a forced build.
 Artifact names are distinct; a legacy New-model build is never mistaken for the universal binary.
 
-## 6. Tests (no game data needed)
+## 6. Tune the frame rate
+
+The shipped settings draw the best image (about 19 presents/s on the reference route in Azahar). For the game's own
+25 fps PAL limit, put these three lines in `ps2rc.cfg` (the same keys are documented at the top of `player_en.cfg`):
+
+```
+draw_distance=30
+detail=55
+shadows=0
+```
+
+On an Old 3DS use `draw_distance=18 detail=45 peds=10 traffic=10 shadows=0` instead. The measured trade-offs, the Old
+presets and why 30 / 60 fps are out of reach by settings are in [3DS_PRESETS.md](3DS_PRESETS.md).
+
+## 7. Tests (no game data needed)
 
 ```bash
 python 3ds-port/ps2rc3ds.py test
