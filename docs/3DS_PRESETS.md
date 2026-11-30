@@ -98,6 +98,13 @@ traffic=10
 Keep `fog=250` and `fog_limit=80` (the shipped values) with the shorter views: they turn the shorter draw distance
 into haze instead of a wall.
 
+**Where an out-of-the-box default would live.** `pack.toml` points its `[cfg] player` entry at `cfg/player_en.cfg`,
+and that template is shared by the PSP and 3DS packs (its own comments say the values are tuned for the PSP). So the
+defaults cannot be changed for the 3DS alone from this repository: a 3DS-specific default has to be written by the 3DS
+staging step to `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. That is why this page ships presets to copy rather than a changed
+default.
+
+
 **Which one to pick.** If the streets must stay alive, use **Busy without shadows** (23.7 presents/s): it keeps the
 traffic and pedestrians at 40 % and full textures, costs 0.5 presents/s against the empty-street recommended set, and
 1.7-2.2 ms against the maximum. If frame rate matters more than the population, the recommended set (24.2) keeps full
