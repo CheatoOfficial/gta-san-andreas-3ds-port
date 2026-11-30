@@ -131,7 +131,7 @@ starting point and are kept only as history.
 | Configuration | ms per present | presents/s |
 |---|---|---|
 | Shipped defaults (`draw_distance=40 detail=70 shadows=1`) | 52.1 | 19.2 |
-| Recommended preset (`draw_distance=30 detail=55 shadows=0`) | 40.0 | **25.0 - the game's own PAL limit** |
+| Performance preset (short view, no shadows, empty population, low textures) | 40.0 | **25.0 - the game's own PAL limit** |
 | Minimum geometry (the floor) | 40.0 | 25.0 |
 | The same, frame cap removed (`fps_cap=60`) | 39.3 | 25.4 - the CPU floor |
 

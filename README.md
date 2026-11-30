@@ -26,7 +26,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 |---|---|
 | Translation + build | Works: the translated game builds as a 3DSX or an installable CIA with devkitPro |
 | Rendering | Draws the city, HUD/radar, characters, vehicles, fog, sky and cutscenes; GPU vertex lighting and skinning |
-| Speed (Azahar, New 3DS mode) | **~19-20 presents/s** with the shipped defaults (52.1 ms/frame on the profiling build every gate uses; the profiler is ~1.75 ms of that, so the shipped artifact is about 50 ms). A measured frame-rate preset reaches **25.0 presents/s - the game's own PAL limit**: `draw_distance=30 detail=55 shadows=0`, in [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md) with the Old-3DS preset and the 30/60 fps arithmetic |
+| Speed (Azahar, New 3DS mode) | **~19-20 presents/s** with the shipped defaults (52.1 ms/frame on the profiling build every gate uses; the profiler is ~1.75 ms of that, so the shipped artifact is about 50 ms). A measured performance preset (`draw_distance=30 detail=55 drive_distance=30 textures=low shadows=0 peds=0 traffic=0`) reaches **25.0 presents/s - the game's own PAL limit**; emptying the population alone gives 21.6. [docs/3DS_PRESETS.md](docs/3DS_PRESETS.md) has the three presets, what each looks like and the 30/60 fps arithmetic |
 | Speed on real hardware (New 3DS) | Boots and plays: walking, driving, combat, missions, cutscenes, hospital respawn. Frame rate is low and is set by the console's CPU, not the GPU |
 | Input | Real buttons; New 3DS C-stick; Circle Pad Pro on Old 3DS (infrared; emulator-tested only). PS2 prompts redrawn as 3DS buttons |
 | Audio | Audible on hardware; the mixer runs at most 24 of the 48 PS2 voices |
@@ -40,9 +40,12 @@ Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STAT
 
 ### Recent updates (2026-12-01): frame-rate presets and the performance ceiling
 
-* **The game's own PAL limit is reached.** With `draw_distance=30 detail=55 shadows=0` the fixed street route measures
-  **40.05 ms/present = 25.0 presents/s** (was 52.13 ms = 19.2 with the shipped defaults). That is the game's own
-  25 fps limit (`x_pal50=1`), i.e. full speed; the remaining ~39 ms is the game's per-frame code, not the port.
+* **The game's own PAL limit is reached.** With the measured performance preset (short view, no shadows, empty
+  population, low textures) the fixed street route measures **40.03 ms/present = 25.0 presents/s** (was 52.11 ms = 19.2
+  with the shipped defaults). That is the game's own 25 fps limit (`x_pal50=1`), i.e. full speed; the remaining ~39 ms
+  is the game's per-frame code, not the port. Emptying peds and traffic alone is the biggest single step (46.38 ms =
+  21.6/s); shortening the view or the LOD or turning shadows off measured *slower* (54.37 ms), because the game
+  streams heavier models for a shorter view.
 * **30 and 60 fps are out of reach by settings, and here is the arithmetic.** With the frame cap removed the floor is
   39.3 ms/frame (measured with `fps_cap=60`, whose frame-counted logic also runs at 2x speed and is marked
   experimental). 30 fps needs 33.3 ms and 60 fps 16.7 ms. Cutting geometry further does not help - the minimum-geometry

@@ -87,9 +87,9 @@ performance work. The image was built with `MODEL=old3ds` and an Old-3DS-compati
 
 | Settings | ms per present | presents/s |
 |---|---|---|
-| `draw_distance=20 detail=40 peds=15 traffic=15 shadows=0` | 64.8 | 15.4 |
-| `draw_distance=18 detail=45 peds=10 traffic=10 shadows=0` (balanced, recommended) | 51.3 | 19.5 |
-| `draw_distance=12 detail=30 peds=0 traffic=0 shadows=0` (floor) | 46.2 | 21.6 |
+| `draw_distance=20 detail=40 drive_distance=30 textures=low shadows=0 peds=15 traffic=15` | 64.8 | 15.4 |
+| `draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10` (balanced, recommended) | 51.3 | 19.5 |
+| `draw_distance=12 detail=30 drive_distance=30 textures=low shadows=0 peds=0 traffic=0` (floor) | 46.2 | 21.6 |
 
 All three runs held textures with **zero decode failures and zero texture omissions**, with the linear heap at
 2.0-2.3 MiB free, so the compact profile's old texture starvation does not return at these draw distances. The shorter
