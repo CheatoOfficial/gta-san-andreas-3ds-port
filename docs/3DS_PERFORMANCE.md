@@ -31,8 +31,8 @@ which is scene content, not a bug.
 
 The frame is CPU-bound, so the only settings that buy frame time are the ones that make the game draw and simulate
 less - and they converge on the game's own cost. Measured on the route: shipped defaults 52.13 ms (19.2/s);
-the measured performance preset (short view, no shadows, empty population, low textures) **40.03 ms (25.0/s, the
-game's PAL limit)**; emptying the population alone 46.38 ms (21.6/s);
+the measured performance preset (short view, drive cut, empty population) **40.03 ms (25.0/s, the game's PAL limit)**
+and the same with full textures and shadows **41.32 ms (24.2/s)**; emptying the population alone 46.38 ms (21.6/s);
 Old-model lane 64.79 -> 46.20 ms (15.4 -> 21.6/s) from the moderate to the minimum preset. With the frame cap removed
 (`fps_cap=60`) the floor is 39.3 ms/frame, so 30 fps (33.3 ms) and 60 fps (16.7 ms) are not reachable by settings. The
 full table, the copy-paste presets and the arithmetic are in [3DS_PRESETS.md](3DS_PRESETS.md).

@@ -98,14 +98,15 @@ The shipped settings draw the best image (about 19 presents/s on the reference r
 draw_distance=30
 detail=55
 drive_distance=30
-textures=low
-shadows=0
+textures=full
+shadows=1
 peds=0
 traffic=0
 ```
 
-If you want to keep the full view, full textures and shadows, `peds=0` and `traffic=0` alone give 21.6 presents/s.
-On an Old 3DS use `draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10` instead. The measured trade-offs, the Old
+That is 24.2 presents/s with full textures and shadows; `shadows=0` in the same block gives the game's 25.0 PAL limit,
+and `peds=0` / `traffic=0` alone (keeping the shipped view) give 21.6. On an Old 3DS use
+`draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10` instead. The measured trade-offs, the Old
 presets and why 30 / 60 fps are out of reach by settings are in [3DS_PRESETS.md](3DS_PRESETS.md).
 
 ## 7. Tests (no game data needed)

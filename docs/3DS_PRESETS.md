@@ -4,39 +4,44 @@ The target was 30 fps "quality" and 60 fps "performance" on both console models.
 actually does with that, measured end to end on the deterministic 420-second city drive in Azahar, on the profile build
 every gate uses (the shipped artifact is about 1.75 ms/frame faster because the profiler is not in it).
 
-Every run below specifies **every setting it cares about**. That matters: the route harness patches an existing
-`ps2rc.cfg` and restores it only on a clean exit, so an interrupted run can leave keys behind - the first pass of these
-measurements did exactly that and produced a wrong table. With full key sets the runs are reproducible: the defaults
-and the performance set were each measured twice in different sessions and agreed to 0.03 ms.
+Every run specifies **every setting it cares about**. That matters: the route harness patches an existing `ps2rc.cfg`
+and restores it only on a clean exit, so an interrupted run can leave keys behind - the first pass of these
+measurements did exactly that and produced a wrong table. With full key sets the runs reproduce: the defaults
+(52.112 / 52.11 ms) and the performance set (40.032 / 40.03 ms) were each measured twice in different sessions and
+agreed to 0.03 ms.
 
 ## The answer up front
 
-| Configuration | ms/present | presents/s |
-|---|---|---|
-| Shipped defaults (`draw_distance=40 detail=70 drive_distance=75 textures=full shadows=1 peds=25 traffic=25`) | 52.11 | 19.2 |
-| View and LOD shorter, shadows off, population unchanged | 54.37 | 18.4 |
-| Population emptied, everything else at the defaults | 46.38 | 21.6 |
-| `drive_distance=30` + `textures=low`, population unchanged | 52.13 | 19.2 |
-| **Performance set** (short view, no shadows, empty population, drive cut, low textures) | **40.03** | **25.0 - the game's own PAL limit** |
-| Old profile, balanced | 51.34 | 19.5 |
-| Old profile, minimum | 46.20 | 21.6 |
+All the preset rows use `draw_distance=30 detail=55 drive_distance=30`; only the columns shown change from there.
 
-Three things this table says:
+| Configuration | textures | shadows | peds/traffic | ms/present | presents/s |
+|---|---|---|---|---|---|
+| Shipped defaults (`draw_distance=40 detail=70 drive_distance=75`) | full | on | 25 / 25 | 52.11 | 19.2 |
+| Population emptied, everything else at the defaults | full | on | 0 / 0 | 46.38 | 21.6 |
+| **Performance** (maximum) | full | off | 0 / 0 | **40.03** | **25.0 - the game's own PAL limit** |
+| **Recommended** (full textures and shadows kept) | full | on | 0 / 0 | **41.32** | **24.2** |
+| With some traffic (`peds=10 traffic=10`, shadows off) | low | off | 10 / 10 | 42.21 | 23.7 |
+| View and LOD shorter, shadows off, population unchanged | full | off | 25 / 25 | 54.37 | 18.4 |
+| `drive_distance=30` + `textures=low` only, population unchanged | low | off | 25 / 25 | 52.13 | 19.2 |
+| Old profile, balanced | low | off | 10 / 10 | 51.34 | 19.5 |
+| Old profile, minimum | low | off | 0 / 0 | 46.20 | 21.6 |
 
-1. **The population is the largest single lever.** Emptying peds and traffic alone takes 52.11 to 46.38 ms (21.6/s)
-   with the full view, full textures and shadows untouched.
-2. **Shortening the view or the LOD, or turning shadows off, does not help.** Measured alone they are 2.3 ms *slower*
-   (54.37), and the drive-distance cut plus low textures are exactly neutral (52.13). The game's streaming reacts to a
-   shorter view by keeping heavier models, so the frame cost is set by what it decides to draw, not by the setting.
-3. **Do not add the rows up.** Because of that feedback the mapping is not monotonic: the full performance set
-   (40.03) is faster than either half of it measured alone.
+What the table means:
+
+1. **The population is the big lever.** Emptying peds and traffic alone, with the full view, full textures and shadows,
+   takes 52.11 to 46.38 ms (21.6/s).
+2. **The short view plus the drive cut is what unlocks the PAL limit.** Together with the empty population they take the
+   frame to 40.03 ms; adding full textures back is free (40.03 again) and adding shadows back costs 1.3 ms (41.32).
+3. **The view/LOD/shadow changes do nothing on their own.** Measured alone against the defaults they are 2.3 ms
+   *slower* (54.37) because the game streams heavier models for a shorter view, and the drive cut with low textures is
+   exactly neutral (52.13). Do not build a preset by adding rows up - the mapping is not monotonic.
 
 25.0 presents/s is the game's **own PAL frame limit** (`x_pal50=1`, 2 VBlanks at 50 Hz), so the performance set runs
 the game at its intended full speed; the remaining ~39 ms is the game's own per-frame code, not the port.
 
-## The three presets to copy into ps2rc.cfg
+## The presets to copy into ps2rc.cfg
 
-**Quality** - the shipped defaults, the best image the port draws:
+**Quality** - the shipped defaults, the best image the port draws (19.2 presents/s):
 
 ```
 draw_distance=40
@@ -48,23 +53,36 @@ peds=25
 traffic=25
 ```
 
-**Balanced** - 21.6 presents/s, keeps the full view, the full textures and the shadows, but the streets are empty:
-
-```
-peds=0
-traffic=0
-```
-
-**Performance** - 25.0 presents/s, the game's PAL limit:
+**Recommended** - 24.2 presents/s, full textures and shadows, empty streets:
 
 ```
 draw_distance=30
 detail=55
 drive_distance=30
-textures=low
+textures=full
+shadows=1
+peds=0
+traffic=0
+```
+
+**Performance** - 25.0 presents/s, the game's PAL limit, shadows off:
+
+```
+draw_distance=30
+detail=55
+drive_distance=30
+textures=full
 shadows=0
 peds=0
 traffic=0
+```
+
+**A little traffic** - 23.7 presents/s (measured with shadows off and low textures; combining with the recommended row
+above is untested):
+
+```
+peds=10
+traffic=10
 ```
 
 Keep `fog=250` and `fog_limit=80` (the shipped values) with the shorter views: they turn the shorter draw distance
@@ -85,10 +103,10 @@ All three runs held textures with **zero decode failures and zero texture omissi
 2.0-2.3 MiB free. Azahar's Old-model mode is a valid *target* check but not a speed proof - the emulator need not charge
 the Old-3DS clock - so treat these as the shape of the curve, not as console numbers.
 
-## What the performance preset looks like
+## What the recommended preset looks like
 
-Captured from the 3DS top screen during the preset route (the runs stream different content when the settings change,
-so this is a picture of the preset, not a pixel-for-pixel comparison with another run):
+Captured from the 3DS top screen during a preset route (the runs stream different content when the settings change, so
+this is a picture of the preset, not a pixel-for-pixel comparison with another run):
 
 ![quality preset](img/preset-quality.png)
 
@@ -99,9 +117,8 @@ alive - that is the price of the last 3-4 presents/s.
 
 - **`far_ai` / `far_freeze` / `far_collision` throttles.** They change which LODs the game keeps: one measured run drew
   60% more vertices than the baseline (38,942 vs 25,931 static per frame) and was slower (52.95 vs 52.13).
-- **View distance, LOD distance, shadows.** See point 2 above: alone they cost 2.3 ms more.
-- **`textures=low` and `drive_distance`.** Exactly neutral on their own (52.13 vs 52.11); they are in the performance
-  set because that set was measured together, not because they pay individually.
+- **View distance, LOD distance, shadows on their own.** See point 3 above: alone they cost 2.3 ms more.
+- **`textures=low`.** Free either way (40.03 with full and with low), so the presets use full.
 - **`fps_cap=60`.** The port can set 60 Hz (1 VBlank per frame), but its own log calls the mode experimental because
   frame-counted game logic then runs per frame, i.e. at twice the speed. Measured cost at 60 Hz is 39.3 ms/frame, so
   it does not reach 60 fps either.
@@ -119,3 +136,13 @@ alive - that is the price of the last 3-4 presents/s.
 If those targets are ever required, the only honest paths are (a) run the game's simulation at a lower rate than the
 rendering, or (b) a different renderer that does not walk the world's meshes per frame. Both are research projects, not
 settings.
+
+## Reproducing a number
+
+Pass **every** key the preset cares about (see the warning at the top):
+
+```
+powershell -File 3ds-work/run-render-route.ps1 -Build b164-profile -RunName my-run -DeadlineSeconds 470 ^
+  -ShotSeconds 90 -ExtraCfg "x_shots=0;w3d_bb=0;draw_distance=30;detail=55;drive_distance=30;textures=full;shadows=1;peds=0;traffic=0;far_ai=20;far_freeze=300;far_collision=20;mipmaps=0"
+python 3ds-work/compare-routes.py b164-vu0 my-run
+```
