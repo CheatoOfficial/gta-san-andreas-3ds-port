@@ -20,7 +20,8 @@ All the preset rows use `draw_distance=30 detail=55 drive_distance=30`; only the
 | Population emptied, everything else at the defaults | full | on | 0 / 0 | 46.38 | 21.6 |
 | **Performance** (maximum) | full | off | 0 / 0 | **40.03** | **25.0 - the game's own PAL limit** |
 | **Recommended** (full textures and shadows kept) | full | on | 0 / 0 | **41.32** | **24.2** |
-| With some traffic (`peds=10 traffic=10`, shadows off) | low | off | 10 / 10 | 42.21 | 23.7 |
+| **Busy** (recommended + some traffic) | full | on | 10 / 10 | 42.98 | 23.3 |
+| Busy, shadows off | full | off | 10 / 10 | 42.22 | 23.7 |
 | View and LOD shorter, shadows off, population unchanged | full | off | 25 / 25 | 54.37 | 18.4 |
 | `drive_distance=30` + `textures=low` only, population unchanged | low | off | 25 / 25 | 52.13 | 19.2 |
 | Old profile, balanced | low | off | 10 / 10 | 51.34 | 19.5 |
@@ -77,10 +78,15 @@ peds=0
 traffic=0
 ```
 
-**A little traffic** - 23.7 presents/s (measured with shadows off and low textures; combining with the recommended row
-above is untested):
+**Busy** - 23.3 presents/s: the recommended set with some traffic back. The traffic itself costs about 1.7 ms either
+way (23.7 without shadows, 23.3 with).
 
 ```
+draw_distance=30
+detail=55
+drive_distance=30
+textures=full
+shadows=1
 peds=10
 traffic=10
 ```
@@ -124,6 +130,13 @@ alive - that is the price of the last 3-4 presents/s.
   it does not reach 60 fps either.
 - **Anything GPU-side.** `FrameBegin` wait is 0.0 ms: the GPU is never the limit, so resolution and upscalers do not
   help.
+
+## Where these numbers sit in the game
+
+The reference route is a worst case: a fast drive through the densest part of the city, which is also when streaming is
+busiest. Interiors, menus, cutscenes and the countryside do much less per frame, so the frame rate there is higher -
+not measured here, but treat the numbers on this page as a floor rather than an average over the game.
+
 
 ## Why 30 and 60 are out of reach
 
