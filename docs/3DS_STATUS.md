@@ -26,6 +26,21 @@ deterministic route with all keys given explicitly, and the recommended one then
 * Details, presets and reproduction commands: [3DS_PRESETS.md](3DS_PRESETS.md).
 
 
+### Next actions (each needs hardware or a decision)
+
+1. **Hardware pass - blocks most remaining claims.** Mount the SD card, stage the release and verify on a New 3DS:
+   boot, the recommended preset around 24 presents/s, a save/load round trip, and suspend/quit from the HOME Menu. The
+   Old-model lane needs an Old 3DS or Old 3DS XL for the same.
+   `python 3ds-port/ps2rc3ds.py stage-sd <SD_ROOT> --yes`, then copy the preset block from `player_en.cfg` into
+   `sdmc:/3ds/ps2rc-sa/ps2rc.cfg` (the file the port reads at start-up).
+2. **Choose the shipped default.** The template still ships the quality defaults (19.2 presents/s). The recommended
+   preset (full textures and shadows, empty streets) measures 24.2 and has been soaked for 30 minutes; say which one
+   should be the default and it becomes the template and the staged value.
+3. **30 fps, if it is still required.** Not reachable by settings: the measured floor is 39.3 ms/frame of the game's
+   own code. The only path is running the simulation at a lower rate than the rendering - an opt-in experiment with
+   gameplay caveats, not a setting (see 3DS_PRESETS.md).
+
+
 ## Continuation (2026-12-01): the two "move the work elsewhere" levers, measured and closed
 
 Shipped state unchanged: b164 at **52.13 ms/present** on the deterministic 420-second street route (pixel-identical to
