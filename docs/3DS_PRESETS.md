@@ -44,6 +44,13 @@ What the table means:
 25.0 presents/s is the game's **own PAL frame limit** (`x_pal50=1`, 2 VBlanks at 50 Hz), so the performance set runs
 the game at its intended full speed; the remaining ~39 ms is the game's own per-frame code, not the port.
 
+How full the 40 ms budget is, in practice (b190, route runs with the async disc reader, which is the hardware default):
+the recommended set measured 39.8 ms end to end (33.5-34.2 between presents + ~6 submit + 0.3 FrameEnd) against 41.3
+in its published sync run, i.e. the recommended block sits *on* the limit and the difference between it and performance
+is the 1.3 ms of shadows. Nothing else is free: the next block down the ladder (busy, peds/traffic 10) is 42.9 ms =
+23.3 presents/s, so adding a populated street costs 1.7 frames/s. If traffic matters more than the last frame, the
+intermediate settings (peds 5 / traffic 5) are the untested middle - measure them before publishing a number.
+
 ## The presets to copy into ps2rc.cfg
 
 **Quality** - the shipped defaults, the best image the port draws (19.2 presents/s):

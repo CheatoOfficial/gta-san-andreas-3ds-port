@@ -16,6 +16,8 @@
 
 int hle_disc_read_lsn_quiet(uint32_t lsn, uint32_t nsect, void *dst);
 void hle_plat_disc_lock_create(void);
+/* APT hooks in hle_3ds_gfx.c set this while the HOME Menu has the app parked: no FS request from this thread then. */
+extern volatile int hle_3ds_suspended;
 
 #define NCH 8
 static struct { volatile int busy; uint32_t lsn, n; void *dst; } job[NCH];
@@ -37,6 +39,10 @@ static void reader(void *arg)
     (void)arg;
     for (;;) {
         LightSemaphore_Acquire(&sem_work, 1);
+        if (__atomic_load_n(&quitting, __ATOMIC_ACQUIRE)) { __atomic_store_n(&reader_exited, 1, __ATOMIC_RELEASE); return; }
+        /* Suspended by the HOME Menu: park before touching the FS service (the game thread waits in aptMainLoop). */
+        while (__atomic_load_n(&hle_3ds_suspended, __ATOMIC_ACQUIRE) && !__atomic_load_n(&quitting, __ATOMIC_ACQUIRE))
+            svcSleepThread(20000000LL);
         if (__atomic_load_n(&quitting, __ATOMIC_ACQUIRE)) { __atomic_store_n(&reader_exited, 1, __ATOMIC_RELEASE); return; }
         unsigned r = ring_r;
         int ch = ring[r % (NCH * 2)];

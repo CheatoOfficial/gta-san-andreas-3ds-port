@@ -126,6 +126,18 @@ static int gfx_ready, c3d_initialized;
 static uint32_t current_clear_color = CLEAR_COLOR;
 static int presented_content;                 /* any frame with draws presented yet */
 static unsigned empty_presents_skipped, bottom_empty_presents;
+static unsigned bottom_hud_gap, bottom_hud_held;
+static unsigned radar_had, radar_lost_presents;   /* radar present in the last drawn bottom / frames that lost it */
+/* Presented frames the bottom screen may keep its previous image when a frame draws no bottom HUD element. The game
+   skips the radar on isolated frames while it draws a text box (hardware: the minimap flicker seen with the "Follow
+   the 'CJ' icon" suggestion); the PS2 keeps the previous framebuffer. Two frames is invisible at 22-25 fps and still
+   turns a really HUD-less screen (cutscene, menu) black. */
+#define HLE_3DS_BOTTOM_HUD_HOLD 2u
+/* Set from the APT hooks (HOME Menu, lid, power): the disc reader and the hang watchdog stand down while the app is
+   suspended, so neither touches the FS service or the log while the system has the app parked. */
+volatile int hle_3ds_suspended;
+static aptHookCookie suspend_hook_cookie;
+static void suspend_hook(APT_HookType hook, void *param);
 
 unsigned hle_3ds_gfx_frame_for_draw(void) { return present_count + 1u; }
 
@@ -258,6 +270,11 @@ static void watchdog_main(void *arg)
         svcSleepThread(1000000000LL);
         /* Completed runs wait for START with both progress counters stopped. */
         if (hle_exit_reason()[0]) return;
+        /* Suspended by the HOME Menu: neither progress counter moves by design. */
+        if (__atomic_load_n(&hle_3ds_suspended, __ATOMIC_ACQUIRE)) {
+            last_v = hle_vtime; last_f = wd_frames; still = 0;
+            continue;
+        }
         const uint64_t v = hle_vtime;
         const unsigned f = wd_frames;
         if (v != last_v || f != last_f) { last_v = v; last_f = f; still = 0; continue; }
@@ -291,6 +308,7 @@ int hle_3ds_gfx_init(void)
     if (!batch_ranges || !overlay_source || !overlay_batches) goto fail;
     if (!C3D_Init(HLE_3DS_CMDBUF_SIZE)) goto fail;
     c3d_initialized=1;
+    aptHook(&suspend_hook_cookie, suspend_hook, NULL);
     LOG("Citro3D command buffer: %u bytes\n", (unsigned)HLE_3DS_CMDBUF_SIZE);
     top = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     if (!top) goto fail;
@@ -737,17 +755,56 @@ static void draw_overlay_batches(C3D_TexEnv *environment, unsigned screen)
 
 void hle_cdasync_shutdown(void) __attribute__((weak));
 
+extern volatile int hle_3ds_suspended;          /* set by the APT hooks while the HOME Menu has the app parked */
+
+/* APT hooks: the system parks the app on HOME, lid close and the power button. The main thread blocks inside
+   aptMainLoop while that lasts, but the reader thread on core 2 and the hang watchdog do not, and they touch the FS
+   service and the log - the two things that must be left alone while the app is suspended (hardware: ErrDisp on the
+   HOME button). The hooks only flip a flag; the threads themselves stand down. */
+static void suspend_hook(APT_HookType hook, void *param)
+{
+    (void)param;
+    switch (hook) {
+    case APTHOOK_ONSUSPEND:
+    case APTHOOK_ONSLEEP:
+        __atomic_store_n(&hle_3ds_suspended, 1, __ATOMIC_RELEASE);
+        LOG("3DS APT: %s - the disc reader and the hang watchdog stand down\n",
+            hook == APTHOOK_ONSLEEP ? "sleep" : "suspend");
+        hle_plat_log_flush();
+        break;
+    case APTHOOK_ONRESTORE:
+    case APTHOOK_ONWAKEUP:
+        __atomic_store_n(&hle_3ds_suspended, 0, __ATOMIC_RELEASE);
+        LOG("3DS APT: %s - resumed\n", hook == APTHOOK_ONWAKEUP ? "wakeup" : "restore");
+        break;
+    case APTHOOK_ONEXIT:
+        LOG("3DS APT: close requested from the HOME Menu\n");
+        hle_plat_log_flush();
+        break;
+    default:
+        break;
+    }
+}
+
 /* Closing from the HOME Menu. b116 hardware froze then crashed here when exit(0) ran with the disc reader still on
    core 2, NDSP still playing and the GPU possibly drawing from linear buffers the exit releases. Stop them in that
-   order, then give the screens back (gfxExit) before the process ends. */
+   order, then give the screens back (gfxExit) before the process ends. Every step logs and flushes, so a crash in the
+   teardown still leaves the step it died in written to session.log. */
 static void quit_to_home(void)
 {
     LOG("HOME Menu close request: stopping the disc reader, audio and GPU before exit\n");
-    if (hle_cdasync_shutdown) hle_cdasync_shutdown();
+    hle_plat_log_flush();
+    if (hle_cdasync_shutdown) {
+        hle_cdasync_shutdown();
+        LOG("HOME Menu close: the disc reader has stopped\n");
+    }
     hle_iop_report();                      /* the IOP statistics; destroys the NDSP audio model (ndspExit) */
+    LOG("HOME Menu close: audio stopped\n");
     hle_disc_report();
     hle_plat_log_flush();
     hle_3ds_gfx_shutdown();                /* C3D_Fini waits for queued GPU work before buffers are freed */
+    LOG("HOME Menu close: graphics shut down\n");
+    hle_plat_log_flush();
     gfxExit();
     exit(0);
 }
@@ -1187,16 +1244,36 @@ void hle_3ds_gfx_present(void)
     C3D_SetBufInfo(buffers);
     draw_overlay_batches(environment, 0);
     if (bottom_active) {
-        /* The dual-screen HUD: cleared every frame, so screens without HUD (cutscenes, menus) leave it black. */
-        /* This target has no depth allocation. Citro3D 1.7.1 does not mask
-           C3D_CLEAR_DEPTH for a NULL depth buffer before queuing a GX fill. */
-        C3D_RenderTargetClear(bottom, C3D_CLEAR_COLOR, HLE_3DS_RGBA8(0, 0, 0, 0xFF), 0);
-        C3D_FrameDrawOn(bottom);
-        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &bottom_projection);
-        draw_overlay_batches(environment, 1);
-        unsigned bottom_batches = 0;
-        for (unsigned b = 0; b < overlay_batch_count; ++b) bottom_batches += overlay_batches[b].screen;
+        unsigned bottom_batches = 0, radar_batches = 0;
+        for (unsigned b = 0; b < overlay_batch_count; ++b) {
+            bottom_batches += overlay_batches[b].screen;
+            radar_batches += overlay_batches[b].radar;
+        }
         if (!bottom_batches) ++bottom_empty_presents;
+        /* The game occasionally leaves the radar out of a frame's HUD (hardware: the minimap flicker reported with
+           the "Follow the 'CJ' icon" suggestion). The PS2 keeps the previous framebuffer, so the bottom target is
+           left alone for a couple of frames instead of being cleared; a screen that really has no radar (cutscene,
+           menu) still goes black once the hold expires. */
+        int hold = 0;
+        if (radar_batches) {
+            bottom_hud_gap = 0;
+        } else {
+            if (radar_had) ++radar_lost_presents;
+            if (radar_had && bottom_hud_gap < HLE_3DS_BOTTOM_HUD_HOLD) {
+                ++bottom_hud_gap;
+                ++bottom_hud_held;
+                hold = 1;
+            }
+        }
+        if (!hold) {
+            /* This target has no depth allocation. Citro3D 1.7.1 does not mask
+               C3D_CLEAR_DEPTH for a NULL depth buffer before queuing a GX fill. */
+            C3D_RenderTargetClear(bottom, C3D_CLEAR_COLOR, HLE_3DS_RGBA8(0, 0, 0, 0xFF), 0);
+            C3D_FrameDrawOn(bottom);
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &bottom_projection);
+            draw_overlay_batches(environment, 1);
+            radar_had = radar_batches ? 1u : 0u;
+        }
     }
     if (!overlay_diag_logged && present_count >= (HLE_3DS_CAPTURE_START_FRAME ? HLE_3DS_CAPTURE_START_FRAME : 1680u)) {
         const unsigned limit = overlay_batch_count < 12u ? overlay_batch_count : 12u;
@@ -1327,10 +1404,10 @@ void hle_3ds_gfx_present(void)
     if (present_count % 120 == 0) hle_hud_log_bounds(present_count);
     if (present_count <= 12 || present_count % 120 == 0 || overlay_dropped_vertices) {
         LOG("Citro3D 2D overlay frame %u: %u batches, %u vertices, dropped=%u, texture omissions=%u, feedback skipped=%u (%dx%d source), "
-            "empty flips kept %u, bottom-empty presents %u\n",
+            "empty flips kept %u, bottom-empty presents %u, radar lost %u (held %u)\n",
             present_count, overlay_batch_count, overlay_vertex_count, overlay_dropped_vertices,
             overlay_texture_omissions, overlay_feedback_skipped, overlay_screen_width, overlay_screen_height,
-            empty_presents_skipped, bottom_empty_presents);
+            empty_presents_skipped, bottom_empty_presents, radar_lost_presents, bottom_hud_held);
     }
     if (input_triangles || overlay_batch_count) presented_content = 1;
     /* The dual-screen layout takes the bottom screen once the game draws (boot messages stay readable until then),

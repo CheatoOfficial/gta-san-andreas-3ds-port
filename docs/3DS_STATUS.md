@@ -618,6 +618,41 @@ The owner ran a private profile-build CIA (Old 3DS 64 MB / New 3DS 124 MB, 804 M
    committed at creation and synced to the card at most once a second; a hang watchdog thread reports the present
    stage, frame and virtual time in the log and on the console after 10 s without progress (bbab3a0).
 
+## Second hardware session: splash music, minimap flicker, HOME crash (2026-12-01, b190)
+
+The owner ran `ps2rc-sa-b164-gpulight-legacy96` and the profiler CIA on a New 3DS and reported four things. All four
+have an answer now; three needed code, one was the config.
+
+1. **Splash / loading music played too fast.** Not a bug in the port: the live `sdmc:/3ds/ps2rc-sa/ps2rc.cfg` carried
+   `x_bootpace=0`, which runs the loading screens and the intro as fast as the console can. The 3DS release default is
+   1 (`hle_bootpace.c`), which paces the boot to the real clock. The SD config now sets `x_bootpace=1`.
+2. **Minimap flicker, most visible with the "Follow the 'CJ' icon" suggestion.** The bottom screen was cleared on every
+   present and redrawn only from the current frame's HUD batches, so a frame in which the game emits no radar batch
+   blanked the radar; the PS2 keeps the previous framebuffer instead. b190 holds the last bottom image for up to two
+   presents when the radar disappears from the batch list (`HLE_3DS_BOTTOM_HUD_HOLD`) and still clears for cutscenes
+   and menus. The overlay log line ends `radar lost N (held M)`: N counts frames that lost the radar while it was up,
+   so the next hardware session says whether the remaining flicker is a missing batch (N > 0) or a stale texture or
+   scissor inside the batch (N = 0).
+3. **ErrDisp when pressing HOME, on both builds.** The port had no suspend handling at all - no `aptHook` anywhere -
+   so while the system parked the app the async disc reader on core 2 kept issuing FS requests and the profiler hang
+   watchdog kept writing the log. b190 hooks APT (`APTHOOK_ONSUSPEND/ONSLEEP/ONRESTORE/ONWAKEUP/ONEXIT`), parks the
+   reader before any FS request, makes the watchdog treat a suspension as progress, and logs plus flushes each step of
+   `quit_to_home`, so a teardown crash now still names the step it died in on the card.
+4. **Subtitles** are drawn by the same 2D text path as the help box and stay on the top screen (they are outside the
+   radar/status groups routed to the bottom screen), so they need no separate support.
+
+First real profile numbers from a console (profiler build, quality preset): **~22 presents/s** -
+`between-presents 36.8-41.0`, `submit 4.4-5.2`, `FrameBegin-wait 0.0` - with the game clock within 1 % of real time,
+textures clean (`failures=0`, `omissions=0`, cache 2.1 of 9.2 MiB) and the emulator's 19.2 at the same preset holding
+up as a proxy. Per-iteration self time: `mesh_node` 5.26 ms over 71 calls (74 us each, the largest single item),
+`hot_4ceff0` 2.93, `game_process` 2.58, `world_process` 1.94, `streaming` 1.51, `render_2d` 1.37, `script_run` 1.05;
+one 202.67 ms iteration was a `camera_show` streaming hitch (163 ms), not steady-state cost.
+
+This console uses the **mid** profile, not full: a HOME-menu launch granted 61.7 MiB of normal heap and 23 MiB of
+linear, which clears mid's 52 + 23 but not full's 56 + 32 (`old_profile=1` in the resource line is mid's `compact`
+flag, not the compact profile). The 20 MiB texture cache and 196K frame vertices need a larger application-memory
+allowance than the launcher gives.
+
 ## Where gameplay frame time goes, and the GPU-lit conversion cache (2026-11-17)
 
 Profile attribution (private Azahar, New mode, scripted route, profile builds; temporary zones under 0x2EF270, since
