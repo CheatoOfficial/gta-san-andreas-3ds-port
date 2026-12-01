@@ -653,6 +653,24 @@ linear, which clears mid's 52 + 23 but not full's 56 + 32 (`old_profile=1` in th
 flag, not the compact profile). The 20 MiB texture cache and 196K frame vertices need a larger application-memory
 allowance than the launcher gives.
 
+### Follow-ups (b191-b193)
+
+- **Tips flicker (b191).** The help box is its own HUD group (`G_TL`), drawn on the top screen; the b190 hold was
+  time-limited to two presents, so a tip frame that also skipped the radar still blanked it. b191 holds the bottom
+  image for as long as a tip is drawn, and only falls back to the two-present timeout when no tip is up. The
+  deterministic route never draws a help box, so this is the one change the route cannot validate - it needs a console
+  run in free play.
+- **ErrDisp on HOME (b191).** Parking the reader and the watchdog (b190) did not stop it, so the suspect moved to the
+  teardown: `ndspExit` and `C3D_Fini`/`gfxExit` ran while the system still had the app suspended. b191 stops the
+  reader, prints the statistics, flushes the log, calls `aptExit()` and ends the process without touching the GPU or
+  the DSP. Also awaiting a console run; the cost is that the IOP/audio statistics no longer print on a HOME close.
+- **Preset switch (b192/b193).** `x_preset=performance|balanced|quality` applies the measured preset as one setting and
+  is verified on the route (`applied to 6 settings`, then `draw_distance=30 … shadows=off peds=0 traffic=0`, 40.0 ms).
+  It is a config switch because the in-game settings menu is the PSP's ImGui and is not compiled into the 3DS build.
+- **The ceiling, stated once.** 25 presents/s is the game's own PAL limit. A frame costs ~40 ms, ~29 ms of it in the
+  translated game, so even a zero-cost renderer would stop at ~34 fps; 30/60 would need the guest's 20 % faster NTSC
+  timeline, which is a physics change rather than a rendering one.
+
 ## Where gameplay frame time goes, and the GPU-lit conversion cache (2026-11-17)
 
 Profile attribution (private Azahar, New mode, scripted route, profile builds; temporary zones under 0x2EF270, since
