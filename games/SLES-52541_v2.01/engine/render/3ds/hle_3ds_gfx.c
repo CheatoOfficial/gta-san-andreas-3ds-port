@@ -301,6 +301,12 @@ static void watchdog_start(void)
 
 int hle_3ds_gfx_init(void)
 {
+    /* x_preset=performance|balanced|quality (hle_settings.c): fill in the settings the player left at their default
+       before anything reads a tune value. A key the player set always wins. */
+    {
+        int hle_preset_apply(void) __attribute__((weak));
+        if (hle_preset_apply) hle_preset_apply();
+    }
     if (!w3d_citro3d_init() || !hle_3ds_texture_init()) goto fail;
     batch_ranges=calloc(W3D_C3D_BATCH_CAPACITY,sizeof(*batch_ranges));
     overlay_source=calloc(HLE_3DS_2D_VERTEX_CAPACITY,sizeof(*overlay_source));
