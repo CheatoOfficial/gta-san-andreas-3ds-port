@@ -38,6 +38,27 @@ already at its minimum (the extreme preset measures 40.0). **The 8 ms can only c
 i.e. from replacing "the game walks the world every frame and hands us atoms" with "we walk a retained structure and
 emit the draws". That is the rewrite.
 
+## Step 1 result: the walk, measured (b188 probe)
+
+`x_w3d_sectorprobe=1` - a counter-only probe, off by default, costing 0.024 ms/frame at this load (41.344 vs 41.32) -
+counted every mesh the guest traversal hands the hook over a full route on the recommended preset:
+
+- **161.9 mesh visits per 3D frame, 37.6 % culled** by the box test, i.e. about **101 draws per frame**.
+- Only **8 of 256** cells of a 64 m world grid are ever used, ~20 meshes per used cell per frame: the visible meshes
+  cluster tightly around the viewer.
+
+Both numbers change the plan for the better:
+
+1. **Increment 1 is worth less than estimated.** Inside a cell of ~20 meshes the state differences (texture, blend,
+   alpha class, world matrix) that b157/b163 already measured prevent most merging, so retained per-sector lists save
+   the per-mesh bookkeeping but not the draw count: expect about -0.5 to -1 ms, not -4 to -5.
+2. **Increment 2 is the whole prize.** 162 mesh visits cost the ~16 ms of guest traversal, i.e. ~100 us per visited
+   mesh, and the submit path keeps its ~101 draws unless states also merge. Replacing the walk is where the 8 ms has
+   to come from.
+
+The probe stays in the tree (default 0) so these numbers can be re-taken after any change.
+
+
 ## Why the guest traversal cannot simply be optimised
 
 The game's renderer walks its atomic/entity structures every frame, culls them, and calls the port's hook per mesh
@@ -104,7 +125,8 @@ Rejected by the constraint above: frame-counted physics would change.
 
 ## Honest expectation
 
-Increment 1 alone does not reach 30. Increment 2 is the only measured route to it and is a multi-week project with a
-real chance of being abandoned at the pixel-gate stage (the game's culling has behaviours - LOD transitions, alpha
-sorting, two-pass draws - that our own walk would have to reproduce exactly). Everything above is written so that the
-shipped build and its verified numbers are never at risk while that work happens.
+The b188 probe makes this sharper than when the plan was written: increment 1 alone buys ~0.5-1 ms, and increment 2
+(replacing the walk) is the only measured route to 30 fps. It is a multi-week project with a real chance of being
+abandoned at the pixel-gate stage (the game's culling has behaviours - LOD transitions, alpha sorting, two-pass draws -
+that our own walk would have to reproduce exactly). Everything above is written so that the shipped build and its
+verified numbers are never at risk while that work happens.

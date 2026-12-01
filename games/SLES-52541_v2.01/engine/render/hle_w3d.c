@@ -52,6 +52,7 @@
 #include "hle.h"
 #include "hle_render.h"
 #include "hle_w3d.h"
+#include "hle_fast.h"      /* hle_x_opt: x_w3d_sectorprobe */
 #include "hle_w3d_int.h"
 #include "hle_w3d_me.h"                       /* the Media Engine split */
 #ifdef HLE_3DS
@@ -230,6 +231,14 @@ static int npds;
 /* microsecond phase clocks (w3d_plat_us): the whole hook, conversions, re-bakes, the CPU path, texture binds, the
    per-atomic setup (world matrix, matrices, render states) */
 static uint64_t u_hook, u_conv, u_rebake, u_cpu, u_tex, u_setup, u_lit;
+
+/* x_w3d_sectorprobe (default 0): evidence for the renderer rewrite (docs/3DS_RENDERER_REWRITE.md). Counts, per 64 m
+   sector of the world grid, how many converted meshes the guest traversal hands us and how many of them the box test
+   culls - the occupancy and cull-rate the retained sector lists would be built on. Counters only; drawing is unchanged
+   and the key is off by default, so nothing runs unless a probe build asks for it. */
+static int sp_on = -1, sp_gen = -1;
+static uint32_t sp_atoms[256], sp_culled[256], sp_frames;
+static uint64_t sp_total, sp_total_culled;
 /* sampled phase clocks (1 mesh in 8, 1 atomic in 4: a clock read is a syscall), scaled at the report: lookup (cache /
    colour key), classification, texture bind, state + draw commands (without the CPU path) */
 static uint64_t us_lookup, us_class, us_tex, us_draw, us_setup, n_samp_mesh, n_samp_atom;
@@ -2215,6 +2224,17 @@ static void mesh_draw(DRec *rd, const DMesh *ms, uint32_t i, W3dState *stp)
     /* where does it go: the mesh box, then (big or CPU meshes) every chunk */
     int cl = w3d_classify_box(e->bmin, e->bmax, Mp), inside = cl & CL_INSIDE;
     cl &= 3;
+    if (sp_gen != hle_x_gen) { sp_gen = hle_x_gen; sp_on = hle_x_opt("w3d_sectorprobe", 0); }
+    if (sp_on > 0) {                       /* sector probe: 16x16 grid of 64 m cells, hashed on the mesh centre */
+        {
+            const uint32_t cx = (uint32_t)(((int32_t)((e->bmin[0] + e->bmax[0]) * 0.5f)) >> 6) & 15u;
+            const uint32_t cz = (uint32_t)(((int32_t)((e->bmin[2] + e->bmax[2]) * 0.5f)) >> 6) & 15u;
+            const uint32_t cell = cz * 16u + cx;
+            ++sp_atoms[cell];
+            ++sp_total;
+            if (cl == CL_CULL) { ++sp_culled[cell]; ++sp_total_culled; }
+        }
+    }
     if (cl == CL_CULL) { st_m_cull++; return; }
     const Chunk *chs = (const Chunk *)(arena + e->off + e->ch_off);
     uint32_t nch = e->nchunks, nhw = 0, ncpu = 0;
@@ -2968,6 +2988,7 @@ void w3d_frame_end(void)
     if (st_atomics == f3d_last_atomics) return;     /* no 3D in this frame */
     f3d_last_atomics = st_atomics;
     f3d_frames++;
+    ++sp_frames;
     if (f3d_frames == 1 || f3d_frames % 512 == 0) {
         double n = f3d_frames == 1 ? 1.0 : 512.0;
         LOG("world3d frame %llu (flip %llu): %llu atomics so far; last %llu 3D frames: %.0f GE triangles, %.0f CPU-path "
@@ -2981,6 +3002,22 @@ void w3d_frame_end(void)
         f3d_tris0 = st_tris_hw;
         f3d_cpu0 = st_tris_cpu_in;
         f3d_hook0 = u_hook;
+        if (sp_on > 0) {
+            unsigned cells = 0, small = 0, mid = 0, big = 0, busiest = 0;
+            for (int c = 0; c < 256; ++c) {
+                if (!sp_atoms[c]) continue;
+                ++cells;
+                if (sp_atoms[c] <= 4) ++small; else if (sp_atoms[c] <= 16) ++mid; else ++big;
+                if (sp_atoms[c] > busiest) busiest = (int)sp_atoms[c];
+            }
+            LOG("world3d sector probe (x_w3d_sectorprobe %d): %llu meshes over %u frames = %.1f per frame, %.1f%% culled; "
+                "%u sectors used of 256 (<=4 meshes: %u, 5-16: %u, >16: %u, busiest %u); %.2f meshes per used sector "
+                "per frame\n", sp_on, (unsigned long long)sp_total, sp_frames ? sp_frames : 1,
+                sp_frames ? (double)sp_total / (double)sp_frames : 0.0,
+                sp_total ? 100.0 * (double)sp_total_culled / (double)sp_total : 0.0, cells, small, mid, big, busiest,
+                cells && sp_frames ? (double)sp_total / ((double)sp_frames * (double)cells) : 0.0);
+            hle_plat_log_flush();
+        }
         LOG("world3d camera planes so far: near %.3f..%.3f far %.1f..%.1f (GE near floor %d mm)\n", cn_min, cn_max, cf_min,
             cf_max, w3d_opt_near_mm);
     }
