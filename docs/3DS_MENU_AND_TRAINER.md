@@ -17,10 +17,11 @@ settings" and for a trainer and QoL options.
 * **A trainer needs no UI at all to be useful.** The port hooks guest calls per site (`sites.def`: function + return
   address -> handler), which is exactly the mechanism a trainer needs. Config keys first, menu rows later.
 
-## Phase 1 - trainer (no UI) - IMPLEMENTED in b195
+## Phase 1 - trainer (no UI) - EXPERIMENTAL, in b198
 
-`hle/3ds/hle_trainer.c` types the game's own cheat codes through the pad path (`hle_plat_pad_read` -> `scePadRead`), so
-the effects are Rockstar's and there is no guest address to find. Hold **L + R + SELECT** and tap a direction:
+`hle/3ds/hle_trainer.c` types the game's own cheat codes through the pad path: it owns the pad in `scePadRead` while a
+code plays, so nothing else leaks into the sequence (the scripted route's held CROSS was masking it). Hold
+**L + R + SELECT** and tap a direction:
 
 | hotkey | code typed |
 |---|---|
@@ -29,14 +30,19 @@ the effects are Rockstar's and there is no guest address to find. Hold **L + R +
 | L + R + SELECT + **Left** | never wanted (clears the stars) |
 | L + R + SELECT + **Right** | raise wanted level (two stars) |
 
-One button goes out per 40 ms - one PAL frame at 25 Hz, the rate the game's own detector samples - advanced on the clock
-rather than on reads, because `scePadRead` can run more than once a frame. The real pad is swallowed for the ~0.5 s a
-code takes. `x_trainer=0` turns it off; `x_trainer_test=S` fires the wanted-level code S seconds into the game by itself,
-which is how the injection is verified in an emulator run without hands on the console.
+One press and one release per button at 40 ms, so repeated buttons (R1, R1) and edge-sensitive detectors work. `x_trainer=0`
+turns it off; `x_trainer_test=S` (with `x_trainer_test_code=N`) fires one code S seconds into the game by itself.
+
+**Verification state: the injection is proven, the codes are not.** In the route, the observed pad now reads exactly the
+weapons sequence (`R1, release, R2, release, L1, release, R2, ...`), so the typing works - but the wanted-level and
+weapons codes produced no visible change in two runs (the HUD, the world state and the captures stayed identical to the
+control). That means one of: the button sequences differ in this PAL build, or the detector wants a different cadence.
+Guessing again is not the way to settle it; the next step is to read the game's **own** cheat table out of the boot
+program (the sequences are data in the game, and the "cheat activated" code path leads to the table), then use those
+exact sequences. Until then treat the hotkeys as unconfirmed, and money is not offered at all.
 
 This is deliberately not memory writes: none of these effects needs a guest field address, and a wrong address in this
-game corrupts state silently. Money is not in the list yet because its PAL button sequence is unconfirmed; it goes in
-once it is.
+game corrupts state silently.
 
 ## Phase 1 (original plan) - trainer keys
 
