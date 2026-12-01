@@ -53,8 +53,9 @@ intermediate settings (peds 5 / traffic 5) are the untested middle - measure the
 
 ## Pick a preset with one key (b192)
 
-`x_preset=performance` / `balanced` / `quality` fills in the table's row for every setting you have **not** written
-yourself - any explicit key in the same file wins, so `x_preset=performance` plus `traffic=25` keeps the traffic.
+`x_preset=performance` / `balanced` / `quality` applies the table's row as one switch: it sets the six keys it names,
+overriding whatever the file says for those keys (the individual lines stay in the file, unchanged, and take over again
+as soon as you delete the `x_preset` line).
 
 | `x_preset` | sets | measured |
 |---|---|---|

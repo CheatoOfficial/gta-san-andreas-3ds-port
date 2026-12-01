@@ -119,8 +119,20 @@ Artifact names are distinct; a legacy New-model build is never mistaken for the 
 
 ## 6. Tune the frame rate
 
-The shipped settings draw the best image (about 19 presents/s on the reference route in Azahar). For the game's own
-25 fps PAL limit, put these lines in `ps2rc.cfg` (the same presets are documented at the top of `player_en.cfg`):
+The shipped settings draw the best image (about 19 presents/s on the reference route in Azahar). The fastest way is one
+line in `ps2rc.cfg`:
+
+```
+x_preset=performance      # 25.0 presents/s, the game's own PAL limit (empty streets, no shadows)
+# x_preset=balanced       # 23.3 presents/s, some traffic and shadows
+# x_preset=quality        # 19.2 presents/s, the shipped look
+```
+
+The preset overrides the six keys it names; delete the line to go back to the individual settings. There is no in-game
+settings menu on the 3DS yet (the menu code is the PSP's ImGui), so the choice lives in the config file.
+
+The same set written out, if you would rather tune it by hand (the same presets are documented at the top of
+`player_en.cfg`):
 
 ```
 draw_distance=30

@@ -149,10 +149,11 @@ int hle_preset_apply(void)
     }
     int applied = 0, kept = 0;
     for (const PresetKey *p = table; p->name; ++p) {
-        char cur[32];
-        if (hle_cfg_friendly(p->name, cur, (int)sizeof cur) != 0) { ++kept; continue; }   /* the player set it */
-        if (hle_cfg_set(p->name, p->value)) ++applied;
+        /* The preset owns the keys it names: it is the switch. Delete the x_preset line to go back to the individual
+           keys (which are all still there and unchanged). */
+        if (hle_cfg_set(p->name, p->value)) ++applied; else ++kept;
     }
-    LOG("preset: x_preset=%s applied to %d settings (%d left as the player set them)\n", wanted, applied, kept);
+    LOG("preset: x_preset=%s applied to %d settings%s\n", wanted, applied,
+        kept ? " (some values were rejected)" : "");
     return applied;
 }
