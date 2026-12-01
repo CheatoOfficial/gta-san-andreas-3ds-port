@@ -47,7 +47,9 @@ Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STAT
   the port. Emptying peds and traffic alone is the biggest single step (46.38 ms = 21.6/s); shortening the view or the
   LOD or turning shadows off measured *slower* on their own (54.37 ms), because the game streams heavier models for a
   shorter view.
-* **30 and 60 fps are out of reach by settings, and here is the arithmetic.** With the frame cap removed the floor is
+* **30 and 60 fps are out of reach by settings, and here is the arithmetic.** (The one remaining route - a renderer
+  rewrite that replaces the game's per-frame world walk while keeping the 25/30 Hz simulation untouched - is scoped with
+  its measured budget in [docs/3DS_RENDERER_REWRITE.md](docs/3DS_RENDERER_REWRITE.md).) With the frame cap removed the floor is
   39.3 ms/frame (measured with `fps_cap=60`, whose frame-counted logic also runs at 2x speed and is marked
   experimental). 30 fps needs 33.3 ms and 60 fps 16.7 ms. Cutting geometry further does not help - the minimum-geometry
   run measured 40.01 ms, identical to the mild preset - and the AI-freeze style throttles measured *slower* (52.95 ms,

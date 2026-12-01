@@ -169,7 +169,8 @@ per iteration) was gated by `x_scriptskip=N` - every Nth call runs it, the skipp
 the route "completes", but at frame 1560 it draws **0 triangles against 12,137 in the control** - the world stops
 simulating. The script VM advances the game's world every frame and cannot be decimated; the `x_scriptskip` hook was
 reverted. So the decimation path is closed by measurement too, and (b) - a renderer that does not walk the world's
-meshes per frame - is the only remaining idea, which is a rewrite, not a setting.
+meshes per frame - is the only remaining idea, which is a rewrite, not a setting. Its scope, budget, staged plan and
+the physics constraint are written down in [3DS_RENDERER_REWRITE.md](3DS_RENDERER_REWRITE.md).
 
 ## Reproducing a number
 

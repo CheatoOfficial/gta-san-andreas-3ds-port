@@ -37,8 +37,9 @@ deterministic route with all keys given explicitly, and the recommended one then
    preset (full textures and shadows, empty streets) measures 24.2 and has been soaked for 30 minutes; say which one
    should be the default and it becomes the template and the staged value.
 3. **30 fps, if it is still required.** Not reachable by settings: the measured floor is 39.3 ms/frame of the game's
-   own code. The only path is running the simulation at a lower rate than the rendering - an opt-in experiment with
-   gameplay caveats, not a setting (see 3DS_PRESETS.md).
+   own code, and the simulation-decimation experiment (b187) deadlocks the game, so that path is closed too. The only
+   remaining route is the renderer rewrite scoped in [3DS_RENDERER_REWRITE.md](3DS_RENDERER_REWRITE.md): same
+   simulation cadence (25/30 Hz, never 60), replace the game's per-frame world walk. Multi-week, staged, gated.
 
 
 ## Continuation (2026-12-01): the two "move the work elsewhere" levers, measured and closed
