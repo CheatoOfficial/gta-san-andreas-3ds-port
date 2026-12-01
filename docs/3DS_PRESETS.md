@@ -163,9 +163,13 @@ not measured here, but treat the numbers on this page as a floor rather than an 
 - 60 fps needs 16.7 ms, less than half the floor, and doubles the game's frame-counted logic on top.
 - Old 3DS: the same arithmetic from 46.2 ms, with a 268 MHz class CPU.
 
-If those targets are ever required, the only honest paths are (a) run the game's simulation at a lower rate than the
-rendering, or (b) a different renderer that does not walk the world's meshes per frame. Both are research projects, not
-settings.
+Path (a) was **tried and measured (b187, authorised experiment)**: the script VM step (0x1FA780, ~27 calls and 7.8 ms
+per iteration) was gated by `x_scriptskip=N` - every Nth call runs it, the skipped ones return its own zero. With
+`N=2` the game **stalls**: the run ends at vtime 45 s with 0 triangles drawn and the stall watchdog firing. With `N=3`
+the route "completes", but at frame 1560 it draws **0 triangles against 12,137 in the control** - the world stops
+simulating. The script VM advances the game's world every frame and cannot be decimated; the `x_scriptskip` hook was
+reverted. So the decimation path is closed by measurement too, and (b) - a renderer that does not walk the world's
+meshes per frame - is the only remaining idea, which is a rewrite, not a setting.
 
 ## Reproducing a number
 
