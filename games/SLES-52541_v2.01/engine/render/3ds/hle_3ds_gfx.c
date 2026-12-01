@@ -787,26 +787,22 @@ static void suspend_hook(APT_HookType hook, void *param)
 }
 
 /* Closing from the HOME Menu. b116 hardware froze then crashed here when exit(0) ran with the disc reader still on
-   core 2, NDSP still playing and the GPU possibly drawing from linear buffers the exit releases. Stop them in that
-   order, then give the screens back (gfxExit) before the process ends. Every step logs and flushes, so a crash in the
-   teardown still leaves the step it died in written to session.log. */
+   core 2, so the reader is stopped first. b190 also parked the reader and the hang watchdog during APT suspend and the
+   crash survived, which moves the suspect to the rest of the teardown: ndspExit and C3D_Fini/gfxExit run while the
+   system still has the app suspended. b191 stops here instead - statistics, log flush, aptExit, and the process ends
+   without touching the GPU or the DSP. The statistics are printed first so nothing is lost. */
 static void quit_to_home(void)
 {
-    LOG("HOME Menu close request: stopping the disc reader, audio and GPU before exit\n");
+    LOG("HOME Menu close request: stopping the disc reader, then exiting without GPU/DSP teardown\n");
     hle_plat_log_flush();
     if (hle_cdasync_shutdown) {
         hle_cdasync_shutdown();
         LOG("HOME Menu close: the disc reader has stopped\n");
     }
-    hle_iop_report();                      /* the IOP statistics; destroys the NDSP audio model (ndspExit) */
-    LOG("HOME Menu close: audio stopped\n");
-    hle_disc_report();
+    hle_disc_report();                     /* statistics while the disc service is still alive */
     hle_plat_log_flush();
-    hle_3ds_gfx_shutdown();                /* C3D_Fini waits for queued GPU work before buffers are freed */
-    LOG("HOME Menu close: graphics shut down\n");
-    hle_plat_log_flush();
-    gfxExit();
-    exit(0);
+    aptExit();                             /* give the APT session back, as libctru does at the end of main() */
+    svcExitProcess();                      /* no atexit handlers, no NDSP/C3D shutdown on a suspended app */
 }
 
 void hle_3ds_gfx_present(void)
@@ -1243,6 +1239,9 @@ void hle_3ds_gfx_present(void)
     BufInfo_Add(buffers, overlay_vertex_buffer, sizeof(Hle3dsVertex), 4, 0x3210);
     C3D_SetBufInfo(buffers);
     draw_overlay_batches(environment, 0);
+    /* Read-and-clear: the HUD draw sets this when the help/tip box is drawn, and the present consumes it. */
+    const int help_up = hle_hud_help_frame;
+    hle_hud_help_frame = 0;
     if (bottom_active) {
         unsigned bottom_batches = 0, radar_batches = 0;
         for (unsigned b = 0; b < overlay_batch_count; ++b) {
@@ -1252,14 +1251,14 @@ void hle_3ds_gfx_present(void)
         if (!bottom_batches) ++bottom_empty_presents;
         /* The game occasionally leaves the radar out of a frame's HUD (hardware: the minimap flicker reported with
            the "Follow the 'CJ' icon" suggestion). The PS2 keeps the previous framebuffer, so the bottom target is
-           left alone for a couple of frames instead of being cleared; a screen that really has no radar (cutscene,
-           menu) still goes black once the hold expires. */
+           left alone - always while a tip is on the screen, otherwise for a couple of presents; a screen that really
+           has no radar (cutscene, menu) still goes black once the hold expires. */
         int hold = 0;
         if (radar_batches) {
             bottom_hud_gap = 0;
         } else {
             if (radar_had) ++radar_lost_presents;
-            if (radar_had && bottom_hud_gap < HLE_3DS_BOTTOM_HUD_HOLD) {
+            if (radar_had && (help_up || bottom_hud_gap < HLE_3DS_BOTTOM_HUD_HOLD)) {
                 ++bottom_hud_gap;
                 ++bottom_hud_held;
                 hold = 1;

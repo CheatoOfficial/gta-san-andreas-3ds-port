@@ -33,6 +33,7 @@
 int hle_hud_on, hle_hud_outline;
 float hle_hud_ax, hle_hud_kx = 1.0f, hle_hud_ay, hle_hud_ky = 1.0f, hle_hud_sx, hle_hud_sy;
 int hle_hud_screen, hle_hud_group = -1;
+int hle_hud_help_frame;
 
 #define HUD_FONT_DRAW 0x002A8820u          /* draws the buffered text and empties the buffer */
 #define HUD_FONT_ITER 0x0066C478u          /* the text buffer's write pointer */
@@ -177,6 +178,7 @@ static void hud_call(R5900Ctx *c, uint32_t target, int g)
     font_flush(c);                                             /* earlier text: as before */
     if (bottom) set_group_bottom(g); else set_group(g);
     hle_hud_group = g;
+    if (g == G_TL) hle_hud_help_frame = 1;    /* the help/tip box: the radar stays visible under it */
     rc_dispatch(c, target);
     font_flush(c);                                             /* this element's text: transformed */
     hle_hud_on = 0;

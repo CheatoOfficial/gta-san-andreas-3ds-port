@@ -20,6 +20,9 @@ extern int hle_hud_on;                    /* a transform is active (inside a HUD
    guest units into the bottom screen's own 640x448 guest space (320x240 pixels); the 2D back-end routes those
    primitives there. hle_hud_group is the element group being drawn (HLE_HUD_GROUP_*, -1 outside the HUD draw). */
 extern int hle_hud_screen, hle_hud_group;
+/* Set while the help box (the "Follow the 'CJ' icon" style tip) is drawn: the 2D back-end uses it to keep the
+   radar on the bottom screen while a tip is up, even if the game leaves the radar group out of that frame. */
+extern int hle_hud_help_frame;
 enum { HLE_HUD_GROUP_STATUS, HLE_HUD_GROUP_NAMES, HLE_HUD_GROUP_RADAR, HLE_HUD_GROUP_STATS_PANEL, HLE_HUD_GROUP_HELP,
        HLE_HUD_GROUP_CENTRE, HLE_HUD_GROUP_COUNT };
 int hle_hud_bottom_layout(void);          /* 1 when the dual-screen layout is selected (3DS) */
