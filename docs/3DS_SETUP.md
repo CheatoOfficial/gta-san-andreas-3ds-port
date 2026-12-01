@@ -3,6 +3,21 @@
 Everything is driven by one script: `python 3ds-port/ps2rc3ds.py <command>` (run it with `-h` for options).
 The first run of `doctor` tells you exactly what is missing.
 
+## 0. One command, disc to playable card
+
+Once the tools from section 1 are installed, the whole path is one command:
+
+```bash
+python 3ds-port/ps2rc3ds.py all "your-disc.iso" --sd-root E:/ --yes
+```
+
+It runs `verify-disc` (is this the right disc?), `convert` (the 10-30 minute translation), `build` (the 3DSX),
+`cia` (an installable CIA, if `makerom` is available) and `stage-sd` (copies the game data to the mounted SD card).
+Add `--model old3ds` for an Old 3DS / 2DS, `--mode profile` for the timing build, `--no-cia` to stop after the 3DSX,
+`--audio min` to stage less sound. Without `--sd-root` it stops after the build and prints what to run next.
+
+The rest of this page is the same path step by step, with the details and the failure modes.
+
 ## 1. Install the tools (once)
 
 | Tool | Windows | Linux / macOS |
@@ -67,6 +82,19 @@ The first build compiles about 11,000 translated functions (several minutes at `
 objects. Options: `--vert-budget N` (cap static vertices converted per frame, 0 = off), `--max-seconds N`
 (real-time cap of a session; the release build has none).
 See [3DS_OLD_MODEL.md](3DS_OLD_MODEL.md) for its limits, controls and outstanding validation.
+
+### Installable CIA (HOME Menu, no Homebrew Launcher)
+
+```bash
+python 3ds-port/ps2rc3ds.py cia                    # New 3DS CIA -> 3ds-work/dist/ps2rc-sa-new3ds.cia
+python 3ds-port/ps2rc3ds.py cia --model old3ds     # Old 3DS / 2DS CIA (64 MiB exheader)
+```
+
+`cia` packages the ELF that `build` left behind with the exheader templates in `3ds-port/cia/` (`release-new3ds-96-legacy.rsf`
+asks the launcher for the 96 MiB "Legacy" application memory a New 3DS needs; `release-old64.rsf` is the 64 MiB Old-3DS
+exheader). It needs `makerom` — not part of devkitPro: put it on `PATH`, set `PS2RC_MAKEROM=/path/to/makerom`, or pass
+`--makerom`. Optional `--icon file.smdh` and `--banner file.bnr` change the HOME Menu artwork; without them the console
+shows the default icon. The game data still lives on the SD card, so `stage-sd` is still required.
 
 ## 5. Run it
 

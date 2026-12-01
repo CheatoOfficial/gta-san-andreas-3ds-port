@@ -135,10 +135,9 @@ the Old-3DS clock - so treat these as the shape of the curve, not as console num
 
 ## What the recommended preset looks like
 
-Captured from the 3DS top screen during a preset route (the runs stream different content when the settings change, so
-this is a picture of the preset, not a pixel-for-pixel comparison with another run):
-
-![quality preset](img/preset-quality.png)
+A capture of the top screen from a preset route used to live here; it was a screenshot of the game, which this
+repository does not carry (see TAKEDOWN.md and `3ds-port/scripts/check-no-game-data.py`). Watch your own run instead:
+`x_shots=N` writes both screens into `sdmc:/3ds/ps2rc-sa/shots/`.
 
 The empty-population presets also remove the traffic and pedestrians, which is most of what makes the street feel
 alive - that is the price of the last 3-4 presents/s.

@@ -118,12 +118,22 @@ encoded blobs; it is a safety net, not proof, so review your own changes too. Sh
 
 ## Quick start
 
+Bring your own disc: nothing game-derived is in this repository or in its releases.
+
 ```bash
 git clone https://github.com/CheatoOfficial/gta-san-andreas-3ds-port.git && cd gta-san-andreas-3ds-port
 python 3ds-port/ps2rc3ds.py doctor --fix          # checks/installs Python packages and 3DS libraries
+python 3ds-port/ps2rc3ds.py all "path/to/your-disc.iso" --sd-root E:/ --yes
+```
+
+`all` runs verify, convert, build, CIA packaging and the SD copy in one go (drop `--sd-root` to stop after the build;
+add `--model old3ds` for an Old 3DS / 2DS). The same steps one at a time:
+
+```bash
 python 3ds-port/ps2rc3ds.py verify-disc "path/to/your-disc.iso"
 python 3ds-port/ps2rc3ds.py convert     "path/to/your-disc.iso" --use wsl   # ~10-30 min; or --use docker --pull
 python 3ds-port/ps2rc3ds.py build                  # release 3DSX  (add --mode profile for the timing build)
+python 3ds-port/ps2rc3ds.py cia                    # installable CIA (needs makerom; --model old3ds for Old 3DS)
 python 3ds-port/ps2rc3ds.py test                   # host tests, no game data needed
 python 3ds-port/ps2rc3ds.py azahar --azahar path/to/azahar.exe      # private emulator profile, minimized
 python 3ds-port/ps2rc3ds.py stage-sd E:/ --yes     # copy the runtime to YOUR SD card

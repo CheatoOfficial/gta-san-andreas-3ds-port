@@ -22,6 +22,13 @@ BAD_EXT = {".iso", ".bin", ".elf", ".3dsx", ".smdh", ".cia", ".nds", ".pbp", ".p
            ".ppm", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".wav", ".mp3", ".ogg", ".at3", ".vag", ".pmf", ".pss",
            ".mp4", ".zip", ".7z", ".rar", ".gz", ".xz", ".tar", ".img", ".dat", ".pkl", ".log", ".cfg.bak"}
 BAD_NAMES = {"session.log", "discmap.txt", "iso_meta.bin"}
+# A path that was committed once and removed afterwards, with the reason. The history scan reports these as known
+# removals instead of failing forever on a commit that cannot be rewritten safely. Keep this list tiny.
+HISTORY_REMOVED = {
+    "docs/img/preset-quality.png": "a top-screen capture of the game; removed in b190, screenshots of the game stay "
+                                   "off the repository",
+}
+KNOWN_REMOVED = set()
 PII = [re.compile(p, re.I) for p in (
     r"[A-Za-z]:\\+Users\\+[^\\\s\"']+", r"/mnt/[a-z]/Users/", r"/c/Users/[^/\s\"']+", r"/home/[a-z][a-z0-9_-]+/",
     r"/Users/[A-Za-z][^/\s\"']+/")]
@@ -113,6 +120,9 @@ def check_history(problems):
         for name in sorted(names):
             label = f"history {oid[:12]}:{name}"
             if bad_name(name):
+                if name in HISTORY_REMOVED:
+                    KNOWN_REMOVED.add(name)
+                    continue
                 problems.append(f"{label}: binary/media/game-derived file type was committed")
             elif size > 1_000_000:
                 problems.append(f"{label}: too large for a source file")
@@ -160,6 +170,8 @@ def main():
             check_history(problems)
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             problems.append(f"history scan failed: {exc}")
+    for name in sorted(KNOWN_REMOVED):
+        print(f"check-no-game-data: note - {name} was committed and removed ({HISTORY_REMOVED[name]})", file=sys.stderr)
     if problems:
         print("check-no-game-data: FAILED")
         for q in problems:

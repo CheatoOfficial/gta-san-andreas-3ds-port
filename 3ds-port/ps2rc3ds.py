@@ -5,6 +5,8 @@
     python 3ds-port/ps2rc3ds.py verify-disc DISC    check that YOUR disc image is the one the pack expects
     python 3ds-port/ps2rc3ds.py convert DISC        run PS2RC's converter on YOUR disc (translation + staged data)
     python 3ds-port/ps2rc3ds.py build [--mode M]    build the 3DSX with devkitPro (release | profile)
+    python 3ds-port/ps2rc3ds.py cia [--model M]     package a built ELF as an installable CIA (needs makerom)
+    python 3ds-port/ps2rc3ds.py all DISC --sd-root E:/   the whole path in one command (verify, convert, build, cia, stage)
     python 3ds-port/ps2rc3ds.py test                host-side tests (no game data, no emulator)
     python 3ds-port/ps2rc3ds.py stage-sd SD_ROOT    copy the runtime onto YOUR SD card folder (needs --yes)
     python 3ds-port/ps2rc3ds.py azahar --azahar EXE run in a private Azahar profile (minimized)
@@ -205,7 +207,10 @@ def cmd_test(a):
 
 # ---------------------------------------------------------------- staging
 def newest_3dsx(model="auto"):
-    prefix = "ps2rc-3ds" if model == "new3ds" else "ps2rc-3ds-" + model
+    # build-3ds.sh writes ps2rc-3ds<SUFFIX>-<MODE>.3dsx: "-auto" for the universal build, "" for new3ds,
+    # "-old3ds" for the old model (see BUILD_SUFFIX in 3ds-port/scripts/build-3ds.sh).
+    suffix = {"auto": "-auto", "new3ds": "", "old3ds": "-old3ds"}.get(model, "-" + model)
+    prefix = "ps2rc-3ds" + suffix
     # Exact names prevent staging the other model's newest build by accident.
     cands = [DIST / f"{prefix}-{mode}.3dsx" for mode in ("release", "profile")]
     cands = sorted((p for p in cands if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -341,6 +346,96 @@ def cmd_azahar(a):
     return 0
 
 
+# ---------------------------------------------------------------- CIA packaging
+CIA_DIR = REPO / "3ds-port" / "cia"
+CIA_RSF = {"new3ds": "release-new3ds-96-legacy.rsf", "old3ds": "release-old64.rsf"}
+
+
+def find_makerom():
+    """makerom is not part of devkitPro; look where people usually put it."""
+    for cand in (os.environ.get("PS2RC_MAKEROM"), shutil.which("makerom"),
+                 shutil.which("makerom.exe"),
+                 str(Path.home() / "Desktop" / "makerom.exe"),
+                 "C:/devkitPro/tools/bin/makerom.exe"):
+        if cand and Path(cand).is_file():
+            return str(cand)
+    return None
+
+
+def elf_of(model):
+    """Where build-3ds.sh left the ELF for this model."""
+    return (BUILD if model == "new3ds" else WORKROOT / ("build-3ds-" + model)) / "ps2rc-sa.elf"
+
+
+def cmd_cia(a):
+    """Package the ELF `build` produced as an installable CIA (HOME Menu install, no Homebrew Launcher)."""
+    makerom = a.makerom or find_makerom()
+    model = "new3ds" if a.model == "auto" else a.model
+    if not makerom:
+        print("makerom not found. Put it on PATH, set PS2RC_MAKEROM, or pass --makerom PATH.\n"
+              "A CIA is optional: the 3DSX that `build` produced already runs from the Homebrew Launcher.",
+              file=sys.stderr)
+        return 1
+    elf = elf_of(model)
+    if not elf.is_file():
+        print(f"No {model} build at {elf}. Run `build --model {model}` first.", file=sys.stderr)
+        return 1
+    rsf = Path(a.rsf) if a.rsf else CIA_DIR / CIA_RSF[model]
+    if not rsf.is_file():
+        print(f"Missing exheader template {rsf}", file=sys.stderr)
+        return 1
+    DIST.mkdir(parents=True, exist_ok=True)
+    stem = a.name or f"ps2rc-sa-{model}"
+    cxi, cia = DIST / f"{stem}.cxi", DIST / f"{stem}.cia"
+    # makerom parses "-content <file>:<id>:<index>": run it in DIST and pass bare file names, because a
+    # Windows path ("C:\\...") would be split at its drive colon.
+    extra = []
+    if a.icon:
+        extra += ["-icon", str(Path(a.icon).resolve())]
+    if a.banner:
+        extra += ["-banner", str(Path(a.banner).resolve())]
+    rc = run([makerom, "-f", "cxi", "-o", cxi.name, "-rsf", str(rsf), "-target", "t", "-elf", str(elf),
+              *extra], cwd=DIST)
+    if rc:
+        return rc
+    rc = run([makerom, "-f", "cia", "-o", cia.name, "-content", f"{cxi.name}:0:0"], cwd=DIST)
+    if rc:
+        return rc
+    size = cia.stat().st_size
+    print(f"\nInstallable CIA: {cia} ({size / 1e6:.1f} MB)\n"
+          f"Copy it to the SD card and install it with FBI, or use `stage-sd` for the game data.")
+    return 0
+
+
+def cmd_all(a):
+    """verify-disc -> convert -> build -> cia -> stage-sd: the whole path from a retail disc to a playable card."""
+    rc = cmd_verify(a)
+    if rc:
+        return rc
+    rc = cmd_convert(a)
+    if rc:
+        return rc
+    rc = cmd_build(a)
+    if rc:
+        return rc
+    if a.no_cia:
+        print("\nSkipping the CIA (--no-cia): the 3DSX runs from the Homebrew Launcher.")
+    else:
+        rc = cmd_cia(a)
+        if rc:
+            print("\nCIA packaging failed; continuing. The 3DSX still runs from the Homebrew Launcher.",
+                  file=sys.stderr)
+    if a.sd_root:
+        rc = cmd_stage_sd(a)
+        if rc:
+            return rc
+    else:
+        print("\nNo --sd-root given: game data stays in the package folder; run `stage-sd E:/ --yes` "
+              "with the card mounted to copy it.")
+    print("\nDone.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -355,6 +450,29 @@ def main():
     p.add_argument("--model", choices=["auto", "new3ds", "old3ds"], default="auto")
     p.add_argument("--vert-budget", dest="vert_budget", type=int); p.add_argument("--max-seconds", dest="max_seconds", type=int)
     p.add_argument("--python-bin", dest="python_bin"); p.add_argument("--jobs", type=int); p.set_defaults(f=cmd_build)
+    p = sub.add_parser("cia"); p.add_argument("--model", choices=["auto", "new3ds", "old3ds"], default="auto")
+    p.add_argument("--rsf", help="exheader template (default: 3ds-port/cia/release-*.rsf)")
+    p.add_argument("--name", help="output file stem (default: ps2rc-sa-<model>)")
+    p.add_argument("--icon"); p.add_argument("--banner")
+    p.add_argument("--makerom", help="path to makerom (default: PATH, PS2RC_MAKEROM, Desktop)")
+    p.set_defaults(f=cmd_cia)
+    p = sub.add_parser("all"); p.add_argument("disc")
+    p.add_argument("--sd-root", dest="sd_root", help="mounted SD card root, e.g. E:/ (optional)")
+    p.add_argument("--model", choices=["auto", "new3ds", "old3ds"], default="auto")
+    p.add_argument("--mode", choices=["release", "profile"], default="release")
+    p.add_argument("--audio", choices=["all", "min", "none"], default="all")
+    p.add_argument("--use", choices=["native", "wsl", "docker"])
+    p.add_argument("--pull", action="store_true", help="allow downloading the pspdev Docker image")
+    p.add_argument("--jobs", type=int)
+    p.add_argument("--no-cia", dest="no_cia", action="store_true", help="stop after the 3DSX")
+    p.add_argument("--makerom"); p.add_argument("--rsf"); p.add_argument("--name")
+    p.add_argument("--icon"); p.add_argument("--banner")
+    p.add_argument("--3dsx", dest="threedsx", help="stage this 3DSX instead of the newest build")
+    p.add_argument("--yes", action="store_true", help="actually copy to --sd-root")
+    p.add_argument("--vert-budget", dest="vert_budget", type=int)
+    p.add_argument("--max-seconds", dest="max_seconds", type=int)
+    p.add_argument("--python-bin", dest="python_bin")
+    p.set_defaults(f=cmd_all)
     p = sub.add_parser("test"); p.set_defaults(f=cmd_test)
     p = sub.add_parser("stage-sd"); p.add_argument("sd_root"); p.add_argument("--3dsx", dest="threedsx")
     p.add_argument("--model", choices=["auto", "new3ds", "old3ds"], default="auto")
