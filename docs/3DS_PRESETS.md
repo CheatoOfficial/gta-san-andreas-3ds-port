@@ -51,8 +51,22 @@ is the 1.3 ms of shadows. Nothing else is free: the next block down the ladder (
 23.3 presents/s, so adding a populated street costs 1.7 frames/s. If traffic matters more than the last frame, the
 intermediate settings (peds 5 / traffic 5) are the untested middle - measure them before publishing a number.
 
-## The presets to copy into ps2rc.cfg
+## Pick a preset with one key (b192)
 
+`x_preset=performance` / `balanced` / `quality` fills in the table's row for every setting you have **not** written
+yourself - any explicit key in the same file wins, so `x_preset=performance` plus `traffic=25` keeps the traffic.
+
+| `x_preset` | sets | measured |
+|---|---|---|
+| `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
+| `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
+| `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
+
+It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
+not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
+`preset: x_preset=... applied to N settings` so you can see what it did.
+
+## The presets to copy into ps2rc.cfg
 **Quality** - the shipped defaults, the best image the port draws (19.2 presents/s):
 
 ```

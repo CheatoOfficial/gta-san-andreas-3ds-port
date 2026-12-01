@@ -3,6 +3,8 @@
  * reader is hle_cfg.c; the commented template the converter writes: cfg_template.cfg in this pack.
  * Measured costs (PSP-3000) are in the template. */
 #include <stddef.h>
+#include <string.h>
+#include "hle.h"
 #include "hle_cfg.h"
 
 /* ------------------------------------------------------------------ the friendly names (player settings)
@@ -109,4 +111,48 @@ const HleCfgAlias *hle_cfg_alias_table(int *n)
 {
     *n = (int)(sizeof aliases / sizeof aliases[0]);
     return aliases;
+}
+
+/* ------------------------------------------------------------------ presets
+ * x_preset = performance | balanced | quality: the measured presets of docs/3DS_PRESETS.md as one setting, so a player
+ * can pick "faster" or "prettier" without copying six lines. A key the player sets in the same file always wins - the
+ * preset only fills in what was left at its code default. Values are the published rows:
+ *   performance  draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0  traffic=0   40.03 ms = 25.0/s
+ *   balanced     draw_distance=30 detail=55 drive_distance=30 shadows=on  peds=10 traffic=10  42.98 ms = 23.3/s
+ *   quality      draw_distance=40 detail=70 drive_distance=75 shadows=on  peds=25 traffic=25  52.11 ms = 19.2/s
+ * There is no 30 or 60 fps row on purpose: see "Why 30 and 60 are out of reach" in the same document. */
+typedef struct { const char *name, *value; } PresetKey;
+static const PresetKey preset_performance[] = {
+    {"draw_distance", "30"}, {"detail", "55"}, {"drive_distance", "30"},
+    {"shadows", "0"}, {"peds", "0"}, {"traffic", "0"}, {NULL, NULL}
+};
+static const PresetKey preset_balanced[] = {
+    {"draw_distance", "30"}, {"detail", "55"}, {"drive_distance", "30"},
+    {"shadows", "1"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
+};
+static const PresetKey preset_quality[] = {
+    {"draw_distance", "40"}, {"detail", "70"}, {"drive_distance", "75"},
+    {"shadows", "1"}, {"peds", "25"}, {"traffic", "25"}, {NULL, NULL}
+};
+
+int hle_preset_apply(void)
+{
+    const char *wanted = hle_cfg_get("x_preset");
+    const PresetKey *table;
+    if (!wanted || !*wanted) return 0;
+    if (!strcmp(wanted, "performance")) table = preset_performance;
+    else if (!strcmp(wanted, "balanced")) table = preset_balanced;
+    else if (!strcmp(wanted, "quality")) table = preset_quality;
+    else {
+        LOG("preset: x_preset=%s is not a preset (performance, balanced, quality); ignored\n", wanted);
+        return 0;
+    }
+    int applied = 0, kept = 0;
+    for (const PresetKey *p = table; p->name; ++p) {
+        char cur[32];
+        if (hle_cfg_friendly(p->name, cur, (int)sizeof cur) != 0) { ++kept; continue; }   /* the player set it */
+        if (hle_cfg_set(p->name, p->value)) ++applied;
+    }
+    LOG("preset: x_preset=%s applied to %d settings (%d left as the player set them)\n", wanted, applied, kept);
+    return applied;
 }
