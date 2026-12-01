@@ -37,7 +37,7 @@ Take-Two Interactive, Sony Interactive Entertainment or Nintendo. "Grand Theft A
 | Long play (Azahar) | A 30-minute async-disc soak of the b153 source ran with zero sampled render or texture errors |
 | Old 3DS / Old 3DS XL / original 2DS | **The same CIA runs on both families**: the auto build picks its resource profile at startup (compact on Old hardware, full/mid on New) and only enables the 804 MHz speedup on New. Emulator-checked in Old mode: **19.5 presents/s** with the balanced preset (`draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10`) and 21.6 at minimum geometry, with zero texture failures or omissions. Not yet run on real old hardware; the forced-compact `ps2rc-sa-b164-old-legacy64.cia` remains only as a regression artifact |
 
-Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md). Performance specifics (what a frame costs, every lever already measured and rejected, and how to run the optimisation loop): [docs/3DS_PERFORMANCE.md](docs/3DS_PERFORMANCE.md).
+Details, measurements and the open work list: [docs/3DS_STATUS.md](docs/3DS_STATUS.md). Performance specifics (what a frame costs, every lever already measured and rejected, and how to run the optimisation loop): [docs/3DS_PERFORMANCE.md](docs/3DS_PERFORMANCE.md). The planned on-console menu and trainer, and why they are not rows inside the game's own Options screen: [docs/3DS_MENU_AND_TRAINER.md](docs/3DS_MENU_AND_TRAINER.md).
 
 ### Recent updates (2026-12-01): frame-rate presets and the performance ceiling
 
