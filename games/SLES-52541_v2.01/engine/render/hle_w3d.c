@@ -3010,10 +3010,14 @@ void w3d_frame_end(void)
                 if (sp_atoms[c] <= 4) ++small; else if (sp_atoms[c] <= 16) ++mid; else ++big;
                 if (sp_atoms[c] > busiest) busiest = (int)sp_atoms[c];
             }
-            LOG("world3d sector probe (x_w3d_sectorprobe %d): %llu meshes over %u frames = %.1f per frame, %.1f%% culled; "
-                "%u sectors used of 256 (<=4 meshes: %u, 5-16: %u, >16: %u, busiest %u); %.2f meshes per used sector "
-                "per frame\n", sp_on, (unsigned long long)sp_total, sp_frames ? sp_frames : 1,
-                sp_frames ? (double)sp_total / (double)sp_frames : 0.0,
+            unsigned resident = 0;
+            for (int i = 0; i < W3D_MAXENT; ++i) if (ent[i].used) ++resident;
+            const double per_frame = sp_frames ? (double)sp_total / (double)sp_frames : 0.0;
+            LOG("world3d sector probe (x_w3d_sectorprobe %d): resident %u converted meshes, %llu visits over %u frames = "
+                "%.1f per frame (%.1f%% of the resident set), %.1f%% culled; %u sectors used of 256 (<=4 meshes: %u, "
+                "5-16: %u, >16: %u, busiest %u); %.2f meshes per used sector per frame\n",
+                sp_on, resident, (unsigned long long)sp_total, sp_frames ? sp_frames : 1, per_frame,
+                resident ? 100.0 * per_frame / (double)resident : 0.0,
                 sp_total ? 100.0 * (double)sp_total_culled / (double)sp_total : 0.0, cells, small, mid, big, busiest,
                 cells && sp_frames ? (double)sp_total / ((double)sp_frames * (double)cells) : 0.0);
             hle_plat_log_flush();

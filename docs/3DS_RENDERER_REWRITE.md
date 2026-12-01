@@ -59,6 +59,36 @@ Both numbers change the plan for the better:
 The probe stays in the tree (default 0) so these numbers can be re-taken after any change.
 
 
+## Step 2a result: the premise is falsified (b189, 2026-12-01)
+
+Increment 2a was to be "our own sector visibility, proven draw-for-draw before optimising it". The proof was taken
+before writing the walk, and it says the walk cannot win:
+
+- **The converted-mesh cache holds 1024 resident meshes** (it is full).
+- **The game visits 161.9 of them per 3D frame - 15.8 % of the resident set.** Its own traversal prunes 84 % of the
+  meshes *before* the hook is called at all.
+- 37.6 % of the visited meshes are then culled by the box test, i.e. ~99 draws per frame.
+
+Consequences:
+
+1. **A registry walk would touch 6.3x more meshes than the guest** (1024 boxes per frame against 162) unless it
+   replicates the game's pruning, which is that traversal - the thing the rewrite was meant to delete.
+2. **The 16 ms is not culling.** At 162 visits it is ~100 us per visited mesh, two orders of magnitude more than a
+   view-space box test (~1 us). It is the game's per-atomic work: LOD choice, instance matrices, packet/atomic building
+   and the streaming/entity bookkeeping tied to it. Replacing it means reimplementing GTA SA's per-atomic renderer
+   exactly - LOD, draw order, alpha two-pass, the lot - and proving parity against a moving target.
+3. The b188 probe's other number agrees: the visible meshes sit in **8 of 256** 64 m cells, so a sector grid has nothing
+   to prune with; the pruning that matters is entity-level, inside the game.
+
+So the promised -8 ms does not exist at the visibility layer, and the rewrite would be a renderer reimplementation with
+a real chance of never passing the pixel gate. **Recommendation: stop here.** The measured ladder (24.2 / 25.0
+presents/s, the latter the game's own PAL limit) stands as the ceiling, and the honest remaining work is hardware
+verification, not a rewrite.
+
+The probe stays in the tree (`x_w3d_sectorprobe`, default 0) so these numbers can be re-taken if the game's traversal
+is ever revisited.
+
+
 ## Why the guest traversal cannot simply be optimised
 
 The game's renderer walks its atomic/entity structures every frame, culls them, and calls the port's hook per mesh
@@ -125,8 +155,8 @@ Rejected by the constraint above: frame-counted physics would change.
 
 ## Honest expectation
 
-The b188 probe makes this sharper than when the plan was written: increment 1 alone buys ~0.5-1 ms, and increment 2
-(replacing the walk) is the only measured route to 30 fps. It is a multi-week project with a real chance of being
-abandoned at the pixel-gate stage (the game's culling has behaviours - LOD transitions, alpha sorting, two-pass draws -
-that our own walk would have to reproduce exactly). Everything above is written so that the shipped build and its
-verified numbers are never at risk while that work happens.
+**Status: stopped at step 2a by measurement.** The b188/b189 probes show increment 1 is worth ~0.5-1 ms, and increment
+2's premise - that the 16 ms guest traversal is culling we can replace more cheaply - is falsified: the game prunes 84 %
+of its resident meshes before we see them, and the 16 ms is ~100 us per visited mesh of per-atomic render work, not box
+tests. A port-side walk would do 6.3x more classification and still owe the game's exact per-atomic behaviour. Nothing
+in this document should be started again without a measurement that contradicts step 2a.
