@@ -17,7 +17,28 @@ settings" and for a trainer and QoL options.
 * **A trainer needs no UI at all to be useful.** The port hooks guest calls per site (`sites.def`: function + return
   address -> handler), which is exactly the mechanism a trainer needs. Config keys first, menu rows later.
 
-## Phase 1 - trainer keys (no UI, shippable first)
+## Phase 1 - trainer (no UI) - IMPLEMENTED in b195
+
+`hle/3ds/hle_trainer.c` types the game's own cheat codes through the pad path (`hle_plat_pad_read` -> `scePadRead`), so
+the effects are Rockstar's and there is no guest address to find. Hold **L + R + SELECT** and tap a direction:
+
+| hotkey | code typed |
+|---|---|
+| L + R + SELECT + **Up** | full health and armour |
+| L + R + SELECT + **Down** | weapons set 1 |
+| L + R + SELECT + **Left** | never wanted (clears the stars) |
+| L + R + SELECT + **Right** | raise wanted level (two stars) |
+
+One button goes out per 40 ms - one PAL frame at 25 Hz, the rate the game's own detector samples - advanced on the clock
+rather than on reads, because `scePadRead` can run more than once a frame. The real pad is swallowed for the ~0.5 s a
+code takes. `x_trainer=0` turns it off; `x_trainer_test=S` fires the wanted-level code S seconds into the game by itself,
+which is how the injection is verified in an emulator run without hands on the console.
+
+This is deliberately not memory writes: none of these effects needs a guest field address, and a wrong address in this
+game corrupts state silently. Money is not in the list yet because its PAL button sequence is unconfirmed; it goes in
+once it is.
+
+## Phase 1 (original plan) - trainer keys
 
 New keys, all default off, all applied only to state the port can already reach:
 

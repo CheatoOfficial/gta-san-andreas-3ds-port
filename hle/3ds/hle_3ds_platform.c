@@ -371,7 +371,7 @@ int hle_plat_shot(const char *tag, char *why, unsigned why_size)
     return -1;
 }
 
-uint16_t hle_plat_pad_read(uint8_t sticks[4])
+static uint16_t pad_read_hw(uint8_t sticks[4])
 {
     hidScanInput();
     u32 keys = hidKeysHeld();
@@ -391,6 +391,16 @@ uint16_t hle_plat_pad_read(uint8_t sticks[4])
     if (hle_x_opt("cstick_invert_x", 0)) cstick.dx = (s16)-cstick.dx;
     hle_3ds_pad_map_sticks(circle.dx, circle.dy, cstick.dx, cstick.dy, sticks);
     return hle_3ds_pad_map_buttons(keys);
+}
+
+uint16_t hle_trainer_pad(uint16_t real, uint8_t sticks[4]) __attribute__((weak));   /* hle/3ds/hle_trainer.c */
+
+uint16_t hle_plat_pad_read(uint8_t sticks[4])
+{
+    const uint16_t pad = pad_read_hw(sticks);
+    /* The trainer types the game's own cheat codes by substituting a sequence for the real pad; it needs the real pad
+       first, so it is the last step. Weak: a build without the trainer behaves exactly as before. */
+    return hle_trainer_pad ? hle_trainer_pad(pad, sticks) : pad;
 }
 
 void hle_plat_backtrace(void) {}
