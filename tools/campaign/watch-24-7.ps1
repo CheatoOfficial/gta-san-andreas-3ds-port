@@ -61,17 +61,21 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 2: everything runs on the SHIPPED build (b201) and asks one question at a time at the `wide` optimum
-  # (36/60/42, shadows, 10/10 = 40.45 ms). Explicit keys, not x_preset, because the preset overrides the six keys it
-  # names - so a run that wants to vary drive_distance or peds must write them all out.
-  @{ n='b201-verify-wide';   b='b201-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;w3d_bb=0' },
-  @{ n='b201-wide-lowtex';   b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=10;traffic=10;textures=low;w3d_bb=0' },
-  @{ n='b201-wide-drive0';   b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=0;shadows=1;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='b201-wide-pop25';    b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=25;traffic=25;w3d_bb=0' },
-  @{ n='b201-wide-noshadow'; b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='b201-wide-mip';      b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=10;traffic=10;mipmaps=1;w3d_bb=0' },
-  @{ n='b201-old-wide';      b='b199-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=20;detail=45;drive_distance=30;textures=low;shadows=1;peds=10;traffic=10;w3d_bb=0';
-     build='build-b199-old-route.sh'; needs='ps2rc-sa-b199-old-profile-emulator-only.cxi' }
+  # Stage 3: the shipped builds only (b201 New profile, b201 Old-lane build), and the Old lane's curves, which have
+  # never been walked. Explicit keys everywhere; x_preset overrides the six keys it names.
+  @{ n='b201-ctl-perf';   b='b201-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=performance;w3d_bb=0' },
+  @{ n='b201-view34';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=34;detail=58;drive_distance=40;shadows=1;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='b201-view32';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='old2-pop10';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
+     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
+  @{ n='old2-pop15';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=15;traffic=15;w3d_bb=0';
+     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
+  @{ n='old2-pop25';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=25;traffic=25;w3d_bb=0';
+     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
+  @{ n='old2-view22';     b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=22;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
+     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
+  @{ n='old2-view26';     b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=26;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
+     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' }
 )
 
 function Summarize($name, $log) {
