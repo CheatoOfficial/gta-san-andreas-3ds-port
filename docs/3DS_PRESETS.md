@@ -250,5 +250,7 @@ A third row lands on the non-monotonic side of that curve, so it is recorded wit
 `draw_distance=38 detail=62 drive_distance=45 shadows=1 peds=10 traffic=10` - a **longer** view and a **fuller**
 population than the quality-8 row above - measured **34.4 + 5.9 + 0.3 = 40.6 ms** (24.6 presents/s), i.e. 6.8 ms
 *faster* than the shorter-view quality-8 set. That is the same effect the "what is NOT a lever" section warns about:
-the view knobs change which models the streamer hands the renderer, and the mapping is not monotonic. A repeat of this
-row is queued (`auto-new-qual10b`) before it is recommended for anything.
+the view knobs change which models the streamer hands the renderer, and the mapping is not monotonic. The repeat confirms it: **34.8 + 5.3 + 0.3 = 40.4 ms** against 40.6 - reproducible to 0.2 ms. This is now the best
+image that holds the cap: a longer view *and* full traffic at **24.6-24.8 presents/s**, and 2.5 ms faster than the
+shorter-view "busy" block (42.98). It ships as the named preset **`x_preset=wide`** (draw_distance 38, detail 62,
+drive_distance 45, shadows on, peds 10, traffic 10).

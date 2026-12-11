@@ -125,6 +125,7 @@ line in `ps2rc.cfg`:
 ```
 x_preset=performance      # 25.0 presents/s, the game's own PAL limit (empty streets, no shadows)
 # x_preset=balanced       # 23.3 presents/s, some traffic and shadows
+# x_preset=wide           # 24.6-24.8 presents/s, longer view and full traffic - the best image that holds the cap
 # x_preset=quality        # 19.2 presents/s, the shipped look
 ```
 

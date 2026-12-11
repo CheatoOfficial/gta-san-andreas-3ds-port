@@ -134,6 +134,15 @@ static const PresetKey preset_quality[] = {
     {"draw_distance", "40"}, {"detail", "70"}, {"drive_distance", "75"},
     {"shadows", "1"}, {"peds", "25"}, {"traffic", "25"}, {NULL, NULL}
 };
+/* "wide": the longest view and a full population that still holds the PAL cap. Measured twice on the deterministic
+   route (38/62/45, shadows, 10/10): 40.6 and 40.4 ms end to end, i.e. 24.6-24.8 presents/s - the cap minus a fifth of
+   a millisecond, and 2.5 ms FASTER than the shorter-view busy block (42.98). The view knobs change which models the
+   streamer hands the renderer, so this is the non-monotonic effect docs/3DS_PRESETS.md warns about, measured rather
+   than assumed. */
+static const PresetKey preset_wide[] = {
+    {"draw_distance", "38"}, {"detail", "62"}, {"drive_distance", "45"},
+    {"shadows", "1"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
+};
 
 int hle_preset_apply(void)
 {
@@ -142,9 +151,10 @@ int hle_preset_apply(void)
     if (!wanted || !*wanted) return 0;
     if (!strcmp(wanted, "performance")) table = preset_performance;
     else if (!strcmp(wanted, "balanced")) table = preset_balanced;
+    else if (!strcmp(wanted, "wide")) table = preset_wide;
     else if (!strcmp(wanted, "quality")) table = preset_quality;
     else {
-        LOG("preset: x_preset=%s is not a preset (performance, balanced, quality); ignored\n", wanted);
+        LOG("preset: x_preset=%s is not a preset (performance, balanced, wide, quality); ignored\n", wanted);
         return 0;
     }
     int applied = 0, kept = 0;
