@@ -61,21 +61,11 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 3: the shipped builds only (b201 New profile, b201 Old-lane build), and the Old lane's curves, which have
-  # never been walked. Explicit keys everywhere; x_preset overrides the six keys it names.
-  @{ n='b201-ctl-perf';   b='b201-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=performance;w3d_bb=0' },
-  @{ n='b201-view34';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=34;detail=58;drive_distance=40;shadows=1;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='b201-view32';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='old2-pop10';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
-     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
-  @{ n='old2-pop15';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=15;traffic=15;w3d_bb=0';
-     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
-  @{ n='old2-pop25';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=25;traffic=25;w3d_bb=0';
-     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
-  @{ n='old2-view22';     b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=22;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
-     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' },
-  @{ n='old2-view26';     b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=26;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0';
-     build='build-b201-old-route.sh'; needs='ps2rc-sa-b201-old-profile-emulator-only.cxi' }
+  # Stage 4: the 30-minute soaks the validation matrix still lists as pending, on the shipped builds, at the measured
+  # best settings. MAX_SECONDS=1800 builds; the harness deadline is 33 minutes so the run ends by itself.
+  @{ n='soak-new-30';  b='b201-soak';        o=$false; d=1980; cfg='x_shots=0;x_preset=wide;w3d_bb=0' },
+  @{ n='soak-old-30';  b='b201-old-profile'; o=$true;  d=1980; cfg='x_shots=0;draw_distance=22;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='soak-new-ctl'; b='b201-profile';     o=$false; d=720;  cfg='x_shots=0;x_preset=performance;w3d_bb=0' }
 )
 
 function Summarize($name, $log) {
