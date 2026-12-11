@@ -155,6 +155,7 @@ it), and a shorter view also means fewer textures to hold:
 | **`draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10`** | **51.34** | **19.5** |
 | the same preset on the b199 campaign build (async reader, `w3d_bb=0`, `Model=old3ds` + Old exheader) | **47.6** (41.2 + 6.1 + 0.3) | **21.0** |
 | `draw_distance=12 detail=30 drive_distance=30 textures=low shadows=0 peds=0 traffic=0` | 46.20 | 21.6 |
+| the same minimum set on the b199 campaign build (async reader, Old exheader) | **41.3** (35.7 + 5.3 + 0.3) | **24.2** |
 
 All three runs held textures with **zero decode failures and zero texture omissions**, with the linear heap at
 2.0-2.3 MiB free. Azahar's Old-model mode is a valid *target* check but not a speed proof - the emulator need not charge
