@@ -58,9 +58,9 @@ Anything marked "hardware" in the matrix below stays hardware-only until a conso
 |---|---|---|---|---|
 | starts, selects profile | yes - mid profile (61.7 MiB heap / 23 MiB linear) | yes - compact, old_profile=1 new_hardware=0, 43 MiB heap / 8 MiB linear, 64 MiB commit limit | yes (console log) | **not run** |
 | reaches gameplay | yes | yes - full 420 s route window | yes | **not run** |
-| frame rate | 19.2 / 24.2 / 25.0 presents/s by preset; 26 at balanced-5 | **21.0** at the Old balanced preset (47.6 ms) and **24.2** at the Old minimum preset (41.3 ms), b199 campaign build with the async reader | ~22 at the quality preset | **not run** |
+| frame rate | 19.2 / 24.2 / 25.0 presents/s by preset; 26 at balanced-5 | **20.0** at the Old balanced preset (route-window mean 50.02, repeated 50.01) and **22.7** at the minimum preset (43.98), b199 campaign build with the async reader | ~22 at the quality preset | **not run** |
 | textures clean | yes | yes - failures 0, omissions 0, 2D drops 0 | yes | **not run** |
-| 30-minute soak | yes | partial - a 900 s Old balanced run repeats 47.6 ms exactly (41.2 + 6.1), textures clean | not run | **not run** |
+| 30-minute soak | yes | partial - a 900 s Old balanced run repeats the 420 s one to 0.01 ms (route-window 50.01 vs 50.02), textures clean | not run | **not run** |
 | suspend / HOME exit | cannot | cannot | **open** (ErrDisp reported) | **not run** |
 
 Numbers and their sources are in [3DS_PRESETS.md](3DS_PRESETS.md) and [HANDOFF.md](HANDOFF.md); the results of the
