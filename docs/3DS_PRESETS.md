@@ -76,7 +76,7 @@ Only configurations whose `settings:` line matches their intent are listed. Rout
 | performance + both | **39.79** | yes |
 | 30/55/30, shadows, peds/traffic 10 | **39.46** | yes |
 | 35/60/40, shadows, peds/traffic 8 | **40.16** | yes |
-| 38/62/45, shadows, peds/traffic 10 | **42.36** | yes |
+| 38/62/45, shadows, peds/traffic 10 | **42.36** (two clean runs, identical) | yes |
 | Old balanced (18/45/30, low, 10/10) | 50.02 | yes |
 | Old minimum (12/30/30, low, 0/0) | 43.98 | yes |
 | 36/60/42, 38/62/45 with 15/15, 42/66/50 | **withdrawn** - these runs measured the performance preset | **no** |
@@ -90,9 +90,10 @@ What that supports, and what it does not:
    than a saving; it is at least not a cost. Both stay on.
 3. **The short view with a populated street is at the cap**: 30/55/30 with peds/traffic 10 measures 39.46, and 35/60/40
    with 8/8 measures 40.16 - both at or within a hair of the 40.0 ms the 25 Hz cap allows.
-4. **Widening to 38/62/45 with a full population costs ~2.9 ms** (42.36), i.e. about 23.6 presents/s. The clean sweep
-   that was meant to bracket this around 36-42 is being re-run with the cfg reset; until those land, `x_preset=wide`
-   should be treated as **unconfirmed** rather than recommended.
+4. **Widening to 38/62/45 with a full population costs ~2.6 ms** (42.36 ms, reproduced exactly by a second clean
+   run), i.e. about 23.6 presents/s - this preset does **not** hold the cap, so it is not the recommended one. The bracket
+   sweep (36/60/42, 42/66/50, population 15, shadows off) is measuring what does; `x_preset=wide` will be re-pointed at
+   the best of those once they land.
 
 ## Pick a preset with one key (b192)
 
