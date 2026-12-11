@@ -9,3 +9,18 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 `3DS_VALIDATION.md`, `HANDOFF.md`.
 
 <!-- results below are appended by the campaign -->
+- 2026-12-12 03:27 FAIL auto-old-balanced: no session.log
+- 2026-12-12 03:27 FAIL auto-old-min: no session.log
+- 2026-12-12 03:27 DONE auto-new-busy5 | between-presents 32.6 ms | submit 5.0 ms | texture failures 0 | omissions 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 DONE auto-new-qual8 | between-presents 41.0 ms | submit 6.1 ms | texture failures 0 | omissions 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [02:09:55] build ok: ps2rc-sa-b199-old-profile-emulator-only.cxi
+- 2026-12-12 03:27 [02:17:25] DONE old-fresh-balanced | between-presents 41.2 | submit 6.1 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44324 linear_KiB=8192
+- 2026-12-12 03:27 [02:25:00] DONE old-fresh-min | between-presents 35.7 | submit 5.3 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44324 linear_KiB=8192
+- 2026-12-12 03:27 [02:32:35] DONE auto-perf-mip | between-presents 33.5 | submit 6.7 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [02:40:11] DONE auto-perf-water | between-presents 33.5 | submit 5.8 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [02:47:46] DONE auto-perf-mipwater | between-presents 33.5 | submit 6.7 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [02:55:21] DONE auto-new-busy8 | between-presents 32.5 | submit 5.0 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [03:02:56] DONE old-fresh-balanced2 | between-presents 41.2 | submit 6.1 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44324 linear_KiB=8192
+- 2026-12-12 03:27 [03:10:31] DONE auto-new-qual10 | between-presents 34.4 | submit 5.9 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [03:18:32] DONE auto-new-qual10b | between-presents 34.8 | submit 5.3 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:27 [03:20:12] FAIL auto-perf-control: no session.log after the run
