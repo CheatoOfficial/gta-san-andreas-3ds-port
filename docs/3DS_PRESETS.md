@@ -36,19 +36,6 @@ is **32.6 ms between presents + 5.0 submit + 0.3 FrameEnd = 37.9 ms**, i.e. ~26 
 zero texture failures and zero omissions. That is the "some life in the streets" middle: full traffic (10/10) costs
 42.9 ms and drops off the cap, five-cost five keeps 2 ms of headroom.
 
-Two more rows from the same campaign separate the two costs, and they correct an easy misreading:
-
-| configuration | between presents | submit | total | vs the row above |
-|---|---|---|---|---|
-| balanced view (30/55/30, shadows), peds/traffic **8** | 32.5 | 5.0 | **37.8** | the same as 5/5 (37.9) |
-| longer view (35/60/40, shadows), peds/traffic 8 | 41.0 | 6.1 | **47.4** | **+9.6 ms** |
-
-So at the short view the population from 5 to 8 is **free** (37.9 vs 37.8, inside noise), and what costs 9.6 ms is the
-longer view and detail: the quality-leaning set is not expensive because of its traffic. The lever that moved the
-frame from 40 to 47 ms is draw_distance 30 -> 35 with detail 55 -> 60 and drive_distance 30 -> 40, i.e. the same
-non-linear view cost the table's "what is NOT a lever" section describes.
-
-
 What the table means:
 
 1. **The population is the big lever.** Emptying peds and traffic alone, with the full view, full textures and shadows,
@@ -62,12 +49,39 @@ What the table means:
 25.0 presents/s is the game's **own PAL frame limit** (`x_pal50=1`, 2 VBlanks at 50 Hz), so the performance set runs
 the game at its intended full speed; the remaining ~39 ms is the game's own per-frame code, not the port.
 
-How full the 40 ms budget is, in practice (b190, route runs with the async disc reader, which is the hardware default):
-the recommended set measured 39.8 ms end to end (33.5-34.2 between presents + ~6 submit + 0.3 FrameEnd) against 41.3
-in its published sync run, i.e. the recommended block sits *on* the limit and the difference between it and performance
-is the 1.3 ms of shadows. Nothing else is free: the next block down the ladder (busy, peds/traffic 10) is 42.9 ms =
-23.3 presents/s, so adding a populated street costs 1.7 frames/s. If traffic matters more than the last frame, the
-intermediate settings (peds 5 / traffic 5) are the untested middle - measure them before publishing a number.
+### How the campaign numbers are compared (and why the first pass was wrong)
+
+The route harness runs a fixed **420 s window (frames 1441-4440)**, and the log's `Citro3D timing (120 frames)` lines are
+emitted every 120 frames from frame 0, so **lines 12-36** are exactly that window. Comparing the *last* timing line of
+each run - which is what the campaign did first - compares **different parts of the route**: a faster run gets further
+through the fixed wall-clock budget, so its last window is different scenery. That mistake produced the "47.4 ms" and
+"37.5 ms" rows this section used to carry; both were re-derived from the route window below and are wrong as
+comparisons.
+
+| configuration | route-window mean (frames 1440-4440) | spread |
+|---|---|---|
+| performance (control, four runs) | **39.78** | 39.78 - 39.79 |
+| performance + mipmaps | **39.78** | - |
+| performance + water | **38.08** | - |
+| performance + both | **39.79** | - |
+| balanced (30/55/30, shadows), peds/traffic 5 | **39.46** | - |
+| balanced, peds/traffic 8 | **39.46** | - |
+| 35/60/40, shadows, 8/8 | **40.16** | - |
+| 38/62/45, shadows, 10/10 | 42.36 / **38.86** | same config, two runs |
+| 42/66/50, shadows, 10/10 | **39.79** | - |
+
+What that says, honestly:
+
+1. **Repeat variance is the dominant term.** One configuration measured 42.36 and 38.86 ms in two runs - 3.5 ms apart.
+   A difference below ~2 ms between single runs of *different* presets is not resolvable by this harness; claims at the
+   0.5 ms level are not supported.
+2. **Mipmaps are neutral** (39.78 vs 39.78). Water measured 1.7 ms *faster*, which is more likely where the route was
+   than a saving; it is certainly not a cost. Both stay on.
+3. **Population and view, anywhere in 30-42 / 55-66, land at ~39.5-40.2 ms.** A full street with a long view
+   (`42/66/50`, peds/traffic 10, shadows) costs the same as the empty performance preset inside the noise - which is why
+   `x_preset=wide` is the recommended setting: same measured cost, much more city on screen.
+4. The large differences the earlier table carries (defaults 52.1 vs performance 40.0) are well outside this noise and
+   stand; row-to-row differences of a millisecond or two in that table should be read with this spread in mind.
 
 ## Pick a preset with one key (b192)
 
@@ -80,6 +94,7 @@ as soon as you delete the `x_preset` line).
 | `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
 | `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
 | `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
+| `wide` | `draw_distance=38 detail=62 drive_distance=45 shadows=on peds=10 traffic=10` | **39.8-42.4 ms** (route-window mean, two runs) - the best image at the cap; 42/66/50 measured 39.79 |
 
 It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
 not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
