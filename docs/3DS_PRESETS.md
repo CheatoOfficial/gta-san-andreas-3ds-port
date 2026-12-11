@@ -288,3 +288,22 @@ the view knobs change which models the streamer hands the renderer, and the mapp
 image that holds the cap: a longer view *and* full traffic at **24.6-24.8 presents/s**, and 2.5 ms faster than the
 shorter-view "busy" block (42.98). It ships as the named preset **`x_preset=wide`** (draw_distance 38, detail 62,
 drive_distance 45, shadows on, peds 10, traffic 10).
+
+### Stage 2 - one knob at a time at the wide optimum (b201, the shipped build)
+
+Same route window, same harness, every row with its `settings:` line checked. Base is the `wide` preset: 36/60/42,
+shadows on, peds/traffic 10.
+
+| change from the base | route-window mean | delta |
+|---|---|---|
+| base (`wide`, also verified through `x_preset=wide`) | **40.45** (twice) | - |
+| `textures=low` | 40.45 | 0.00 - texture resolution is free, keep full |
+| `drive_distance=0` (drive cut off) | 40.43 | -0.02 - the drive cut does nothing at this view |
+| shadows off | 40.40 | -0.05 - shadows are free, keep them |
+| `mipmaps=1` | 40.45 | 0.00 |
+| `peds/traffic=25` (the game's default density) | **47.23** | **+6.8** |
+
+So at the wide optimum the only lever left is the population, and it is flat until roughly 15 and then expensive: 10/10 is
+inside the budget, the default 25/25 costs 6.8 ms and drops to ~21 presents/s. Everything the shipped defaults are
+ashamed of - texture resolution, shadows, mipmaps, the drive cut - is free, and everything that actually costs is the
+draw distance and the crowd. That is the whole tuning surface of this port in one table.
