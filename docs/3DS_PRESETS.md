@@ -30,6 +30,12 @@ All the preset rows use `draw_distance=30 detail=55 drive_distance=30`; only the
 Every main row is confirmed by a repeat in a separate session (defaults 52.112 / 52.11, performance 40.032 / 40.05,
 recommended 41.32 twice, busy 42.976 / 42.952, Old balanced 51.34 / 51.35); the secondary rows are single runs.
 
+One row measured later, on the campaign build (b198/b199, async disc reader on, `w3d_bb=0`, which is how the hardware
+runs): **balanced with peds 5 / traffic 5** - `draw_distance=30 detail=55 drive_distance=30 shadows=1 peds=5 traffic=5` -
+is **32.6 ms between presents + 5.0 submit + 0.3 FrameEnd = 37.9 ms**, i.e. ~26 presents/s before the 25 Hz cap, with
+zero texture failures and zero omissions. That is the "some life in the streets" middle: full traffic (10/10) costs
+42.9 ms and drops off the cap, five-cost five keeps 2 ms of headroom.
+
 
 What the table means:
 
