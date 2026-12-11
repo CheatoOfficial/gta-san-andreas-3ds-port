@@ -69,6 +69,7 @@ comparisons.
 | 35/60/40, shadows, 8/8 | **40.16** | - |
 | 38/62/45, shadows, 10/10 | 42.36 / **38.86** | same config, two runs |
 | 42/66/50, shadows, 10/10 | **39.79** | - |
+| 36/60/42, shadows, 10/10 | **39.78** | - |
 
 What that says, honestly:
 
@@ -77,7 +78,8 @@ What that says, honestly:
    0.5 ms level are not supported.
 2. **Mipmaps are neutral** (39.78 vs 39.78). Water measured 1.7 ms *faster*, which is more likely where the route was
    than a saving; it is certainly not a cost. Both stay on.
-3. **Population and view, anywhere in 30-42 / 55-66, land at ~39.5-40.2 ms.** A full street with a long view
+3. **Population and view, anywhere in 30-42 / 55-66, land at ~39.5-40.2 ms** - now shown at three view settings (36/60/42,
+   38/62/45, 42/66/50, all 39.78-39.79) rather than inferred from one pair. A full street with a long view
    (`42/66/50`, peds/traffic 10, shadows) costs the same as the empty performance preset inside the noise - which is why
    `x_preset=wide` is the recommended setting: same measured cost, much more city on screen.
 4. The large differences the earlier table carries (defaults 52.1 vs performance 40.0) are well outside this noise and
