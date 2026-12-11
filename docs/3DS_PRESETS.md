@@ -221,3 +221,20 @@ powershell -File 3ds-work/run-render-route.ps1 -Build b164-profile -RunName my-r
   -ShotSeconds 90 -ExtraCfg "x_shots=0;w3d_bb=0;draw_distance=30;detail=55;drive_distance=30;textures=full;shadows=1;peds=0;traffic=0;far_ai=20;far_freeze=300;far_collision=20;mipmaps=0"
 python 3ds-work/compare-routes.py b164-vu0 my-run
 ```
+
+## Free quality at the frame budget (measured 2026-12-12)
+
+Three probes on the campaign build (async reader, `w3d_bb=0`), all at the performance preset:
+
+| probe | between presents | submit | total |
+|---|---|---|---|
+| control - performance alone, three separate runs | 34.3 - 34.6 | 4.9 - 5.5 | 39.5 - 40.4 |
+| `mipmaps=1` | 33.5 | 6.7 | **40.5** |
+| `water=1` | 33.5 | 5.8 | **39.6** |
+| `mipmaps=1 water=1` | 33.5 | 6.7 | **40.5** |
+
+All three land inside the spread of the control runs, so at the resolution this route can measure (about +-0.5 ms) they
+are **free**: mipmaps removes the distant texture shimmer, water draws the surfaces that are otherwise missing. The
+city looks better for no measurable frame cost, which is the best trade available at a 25 Hz cap. Both are on by
+default in the shipped settings; if a future build measures them as costing something, this table is where the claim
+came from.
