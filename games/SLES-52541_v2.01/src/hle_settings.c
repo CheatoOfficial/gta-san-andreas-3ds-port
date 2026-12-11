@@ -134,13 +134,13 @@ static const PresetKey preset_quality[] = {
     {"draw_distance", "40"}, {"detail", "70"}, {"drive_distance", "75"},
     {"shadows", "1"}, {"peds", "25"}, {"traffic", "25"}, {NULL, NULL}
 };
-/* "wide": the longest view and a full population that still holds the PAL cap. Measured twice on the deterministic
-   route (38/62/45, shadows, 10/10): 40.6 and 40.4 ms end to end, i.e. 24.6-24.8 presents/s - the cap minus a fifth of
-   a millisecond, and 2.5 ms FASTER than the shorter-view busy block (42.98). The view knobs change which models the
-   streamer hands the renderer, so this is the non-monotonic effect docs/3DS_PRESETS.md warns about, measured rather
-   than assumed. */
+/* "wide": the richest image that still sits within half a millisecond of the PAL cap. Measured on the deterministic
+   route over the fixed window (frames 1440-4440) with a verified settings line: 36/60/42 + shadows + 10/10 =
+   40.45 ms (~24.7 presents/s). The view is a cliff then a shelf at a full population: 30/55/30 = 39.46,
+   36/60/42 = 40.45, 38/62/45 = 42.36, 42/66/50 = 42.46. Population is nearly free (10 -> 15 costs 0.3 ms) and shadows
+   cost 0.37 ms at the wide view, so the step from 36 to 38 is what leaves the budget. See docs/3DS_PRESETS.md. */
 static const PresetKey preset_wide[] = {
-    {"draw_distance", "38"}, {"detail", "62"}, {"drive_distance", "45"},
+    {"draw_distance", "36"}, {"detail", "60"}, {"drive_distance", "42"},
     {"shadows", "1"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
 };
 

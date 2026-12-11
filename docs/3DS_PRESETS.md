@@ -81,6 +81,8 @@ Only configurations whose `settings:` line matches their intent are listed. Rout
 | Old minimum (12/30/30, low, 0/0) | 43.98 | yes |
 | 36/60/42, shadows, peds/traffic 10 | **40.45** | yes |
 | 42/66/50, shadows, peds/traffic 10 | **42.46** | yes |
+| 38/62/45, **no shadows**, peds/traffic 10 | **41.99** | yes |
+| 38/62/45, shadows, peds/traffic 15 | **42.65** | yes |
 
 What that supports, and what it does not:
 
@@ -107,7 +109,7 @@ as soon as you delete the `x_preset` line).
 | `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
 | `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
 | `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
-| `wide` | `draw_distance=38 detail=62 drive_distance=45 shadows=on peds=10 traffic=10` | **42.36 ms = 23.6/s** - one clean run, about 2.9 ms over the cap; the bracket sweep is being re-run, so treat this as the current best *guess* at a richer image, not a confirmed one |
+| `wide` | `draw_distance=36 detail=60 drive_distance=42 shadows=on peds=10 traffic=10` | **40.45 ms = 24.7/s** - the richest view within half a millisecond of the cap, measured with a verified settings line |
 
 It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
 not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
