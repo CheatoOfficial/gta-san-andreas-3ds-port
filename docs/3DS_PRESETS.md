@@ -36,10 +36,17 @@ is **32.6 ms between presents + 5.0 submit + 0.3 FrameEnd = 37.9 ms**, i.e. ~26 
 zero texture failures and zero omissions. That is the "some life in the streets" middle: full traffic (10/10) costs
 42.9 ms and drops off the cap, five-cost five keeps 2 ms of headroom.
 
-The other end of the same run proves where the budget stops: the quality-leaning set from the same batch -
-`draw_distance=35 detail=60 drive_distance=40 shadows=1 peds=8 traffic=8` - measured **41.0 ms between presents +
-6.1 submit = 47.4 ms**, i.e. ~21 presents/s. Nine and a half milliseconds more than the balanced-5 row for a slightly
-longer view and three more cars/pedestrians; that is the shape of the curve between them.
+Two more rows from the same campaign separate the two costs, and they correct an easy misreading:
+
+| configuration | between presents | submit | total | vs the row above |
+|---|---|---|---|---|
+| balanced view (30/55/30, shadows), peds/traffic **8** | 32.5 | 5.0 | **37.8** | the same as 5/5 (37.9) |
+| longer view (35/60/40, shadows), peds/traffic 8 | 41.0 | 6.1 | **47.4** | **+9.6 ms** |
+
+So at the short view the population from 5 to 8 is **free** (37.9 vs 37.8, inside noise), and what costs 9.6 ms is the
+longer view and detail: the quality-leaning set is not expensive because of its traffic. The lever that moved the
+frame from 40 to 47 ms is draw_distance 30 -> 35 with detail 55 -> 60 and drive_distance 30 -> 40, i.e. the same
+non-linear view cost the table's "what is NOT a lever" section describes.
 
 
 What the table means:
