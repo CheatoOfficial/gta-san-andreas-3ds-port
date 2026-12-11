@@ -109,7 +109,7 @@ as soon as you delete the `x_preset` line).
 | `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
 | `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
 | `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
-| `wide` | `draw_distance=36 detail=60 drive_distance=42 shadows=on peds=10 traffic=10` | **40.45 ms = 24.7/s** - the richest view within half a millisecond of the cap, measured with a verified settings line |
+| `wide` | `draw_distance=36 detail=60 drive_distance=42 shadows=on peds=10 traffic=10` | **40.45 ms = 24.7/s** - the richest view within half a millisecond of the cap. Verified twice: the explicit-key run and `x_preset=wide` on the shipped b201 build, both 40.45 with the settings line showing 36/60/42 + shadows + 10/10 |
 
 It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
 not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
