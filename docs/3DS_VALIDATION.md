@@ -56,10 +56,10 @@ Anything marked "hardware" in the matrix below stays hardware-only until a conso
 
 | check | New (emulator) | Old (emulator) | New (hardware) | Old (hardware) |
 |---|---|---|---|---|
-| starts, selects profile | yes - mid profile (61.7 MiB heap / 23 MiB linear) | yes - compact | yes (console log) | **not run** |
-| reaches gameplay | yes | yes | yes | **not run** |
-| frame rate | 19.2 / 24.2 / 25.0 presents/s by preset | 19.5 / 21.6 | ~22 at the quality preset | **not run** |
-| textures clean | yes | yes | yes | **not run** |
+| starts, selects profile | yes - mid profile (61.7 MiB heap / 23 MiB linear) | yes - compact, old_profile=1 new_hardware=0, 43 MiB heap / 8 MiB linear, 64 MiB commit limit | yes (console log) | **not run** |
+| reaches gameplay | yes | yes - full 420 s route window | yes | **not run** |
+| frame rate | 19.2 / 24.2 / 25.0 presents/s by preset; 26 at balanced-5 | **21.0** at the Old balanced preset (41.2 + 6.1 + 0.3 = 47.6 ms, b199 campaign build, async reader) | ~22 at the quality preset | **not run** |
+| textures clean | yes | yes - failures 0, omissions 0, 2D drops 0 | yes | **not run** |
 | 30-minute soak | yes | **pending** | not run | **not run** |
 | suspend / HOME exit | cannot | cannot | **open** (ErrDisp reported) | **not run** |
 

@@ -153,6 +153,7 @@ it), and a shorter view also means fewer textures to hold:
 |---|---|---|
 | `draw_distance=20 detail=40 drive_distance=30 textures=low shadows=0 peds=15 traffic=15` | 64.79 | 15.4 |
 | **`draw_distance=18 detail=45 drive_distance=30 textures=low shadows=0 peds=10 traffic=10`** | **51.34** | **19.5** |
+| the same preset on the b199 campaign build (async reader, `w3d_bb=0`, `Model=old3ds` + Old exheader) | **47.6** (41.2 + 6.1 + 0.3) | **21.0** |
 | `draw_distance=12 detail=30 drive_distance=30 textures=low shadows=0 peds=0 traffic=0` | 46.20 | 21.6 |
 
 All three runs held textures with **zero decode failures and zero texture omissions**, with the linear heap at
