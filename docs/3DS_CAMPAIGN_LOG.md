@@ -35,3 +35,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 04:36 [04:35:27] DONE sweep-wide-pop15 | route-window mean 42.65 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=38 detail=62 drive=45 shadows=on peds=15 traffic=15 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 04:44 [04:43:02] DONE sweep-wide-noshadow | route-window mean 41.99 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=38 detail=62 drive=45 shadows=off peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 04:44 [04:44:12] FAIL regress-1212-0443: no session.log after the run
+- 2026-12-12 04:50 [04:48:39] FAIL regress-1212-0448: no session.log after the run
