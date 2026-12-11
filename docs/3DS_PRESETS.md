@@ -83,13 +83,16 @@ Only configurations whose `settings:` line matches their intent are listed. Rout
 | 42/66/50, shadows, peds/traffic 10 | **42.46** | yes |
 | 38/62/45, **no shadows**, peds/traffic 10 | **41.99** | yes |
 | 38/62/45, shadows, peds/traffic 15 | **42.65** | yes |
+| 36/60/42, shadows, 10/10, **`textures=low`** | **40.45** | yes (`textures=low` confirmed) |
 
 What that supports, and what it does not:
 
 1. **Repeat variance is real**: one configuration measured 42.36 and 38.86 in two runs *before* the contamination was
    understood, and the 38.86 run turned out to be the performance preset. Variance is therefore unknown at the 1-3 ms
    level; treat single runs as indicative.
-2. **Mipmaps are neutral** (39.78 vs 39.78). Water measured 1.7 ms *faster*, most likely where the route went rather
+2. **Mipmaps are neutral** (39.78 vs 39.78), and so is texture resolution: `textures=low` at the wide view measured 40.45,
+   exactly the same as full (40.45) with the setting confirmed in the log. Lowering texture quality costs image and buys
+   nothing, so keep `textures=full`. Water measured 1.7 ms *faster*, most likely where the route went rather
    than a saving; it is at least not a cost. Both stay on.
 3. **The short view with a populated street is at the cap**: 30/55/30 with peds/traffic 10 measures 39.46, and 35/60/40
    with 8/8 measures 40.16 - both at or within a hair of the 40.0 ms the 25 Hz cap allows.
