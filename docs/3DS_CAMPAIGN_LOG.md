@@ -27,3 +27,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 03:33 [03:32:13] DONE auto-perf-control | between-presents 34.8 | submit 5.3 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 03:39 [03:39:48] DONE regress-1212-0332 | between-presents 33.5 | submit 5.8 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 03:47 [03:47:54] DONE sweep-wide-long | between-presents 31.8 | submit 5.4 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:56 [03:55:30] DONE sweep-wide-short | between-presents 32.9 | submit 6.7 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
