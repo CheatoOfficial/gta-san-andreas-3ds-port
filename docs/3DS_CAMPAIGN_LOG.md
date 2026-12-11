@@ -37,3 +37,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 04:44 [04:44:12] FAIL regress-1212-0443: no session.log after the run
 - 2026-12-12 04:50 [04:48:39] FAIL regress-1212-0448: no session.log after the run
 - 2026-12-12 05:01 [05:00:24] DONE b201-verify-wide | route-window mean 40.45 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=36 detail=60 drive=42 shadows=on peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 05:09 [05:07:59] DONE b201-wide-lowtex | route-window mean 40.45 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=36 detail=60 drive=42 shadows=on peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
