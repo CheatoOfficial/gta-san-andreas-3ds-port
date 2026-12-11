@@ -36,6 +36,11 @@ is **32.6 ms between presents + 5.0 submit + 0.3 FrameEnd = 37.9 ms**, i.e. ~26 
 zero texture failures and zero omissions. That is the "some life in the streets" middle: full traffic (10/10) costs
 42.9 ms and drops off the cap, five-cost five keeps 2 ms of headroom.
 
+The other end of the same run proves where the budget stops: the quality-leaning set from the same batch -
+`draw_distance=35 detail=60 drive_distance=40 shadows=1 peds=8 traffic=8` - measured **41.0 ms between presents +
+6.1 submit = 47.4 ms**, i.e. ~21 presents/s. Nine and a half milliseconds more than the balanced-5 row for a slightly
+longer view and three more cars/pedestrians; that is the shape of the curve between them.
+
 
 What the table means:
 
