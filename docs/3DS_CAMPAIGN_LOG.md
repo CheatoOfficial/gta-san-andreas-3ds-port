@@ -25,3 +25,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 03:27 [03:18:32] DONE auto-new-qual10b | between-presents 34.8 | submit 5.3 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 03:27 [03:20:12] FAIL auto-perf-control: no session.log after the run
 - 2026-12-12 03:33 [03:32:13] DONE auto-perf-control | between-presents 34.8 | submit 5.3 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
+- 2026-12-12 03:39 [03:39:48] DONE regress-1212-0332 | between-presents 33.5 | submit 5.8 | texfail 0 | omissions 0 | 2d-dropped 0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
