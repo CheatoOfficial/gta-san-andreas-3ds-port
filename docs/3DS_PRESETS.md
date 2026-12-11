@@ -49,41 +49,50 @@ What the table means:
 25.0 presents/s is the game's **own PAL frame limit** (`x_pal50=1`, 2 VBlanks at 50 Hz), so the performance set runs
 the game at its intended full speed; the remaining ~39 ms is the game's own per-frame code, not the port.
 
-### How the campaign numbers are compared (and why the first pass was wrong)
+### How the campaign numbers are compared, and the contamination that caught it
 
-The route harness runs a fixed **420 s window (frames 1441-4440)**, and the log's `Citro3D timing (120 frames)` lines are
-emitted every 120 frames from frame 0, so **lines 12-36** are exactly that window. Comparing the *last* timing line of
-each run - which is what the campaign did first - compares **different parts of the route**: a faster run gets further
-through the fixed wall-clock budget, so its last window is different scenery. That mistake produced the "47.4 ms" and
-"37.5 ms" rows this section used to carry; both were re-derived from the route window below and are wrong as
-comparisons.
+Two mistakes were made here, both worth recording because they are the kind that produce confident nonsense.
 
-| configuration | route-window mean (frames 1440-4440) | spread |
+**Mistake 1 - comparing the wrong window.** The route harness runs a fixed **420 s window (frames 1441-4440)**, and the
+`Citro3D timing (120 frames)` lines are emitted every 120 frames from frame 0, so **lines 13-37** are exactly that
+window. The campaign first compared the *last* timing line of each run; a faster run travels further through the city in
+the same wall-clock budget, so its last window is different scenery. Every number derived that way was re-derived from
+the fixed window.
+
+**Mistake 2 - the runs were not running their own settings.** `x_preset` overrides the six keys it names, and the
+harness only restores its cfg snapshot after a run exits *cleanly*. A control run killed by the watchdog's stop file
+left `x_preset=performance` in the emulator cfg, and the next four runs silently measured the performance preset while
+claiming to measure a sweep. The log's own `settings:` line proves it; the campaign now copies a canonical
+`3ds-work/emu-cfg-base.cfg` over the live cfg before every run and prints the resulting knobs in each result line, so
+this cannot pass unnoticed again.
+
+Only configurations whose `settings:` line matches their intent are listed. Route-window mean over frames 1440-4440:
+
+| configuration | route-window mean | settings line checked |
 |---|---|---|
-| performance (control, four runs) | **39.78** | 39.78 - 39.79 |
-| performance + mipmaps | **39.78** | - |
-| performance + water | **38.08** | - |
-| performance + both | **39.79** | - |
-| balanced (30/55/30, shadows), peds/traffic 5 | **39.46** | - |
-| balanced, peds/traffic 8 | **39.46** | - |
-| 35/60/40, shadows, 8/8 | **40.16** | - |
-| 38/62/45, shadows, 10/10 | 42.36 / **38.86** | same config, two runs |
-| 42/66/50, shadows, 10/10 | **39.79** | - |
-| 36/60/42, shadows, 10/10 | **39.78** | - |
+| performance (control) | **39.78** (four runs, 39.78-39.79) | yes |
+| performance + mipmaps | **39.78** | yes |
+| performance + water | **38.08** | yes |
+| performance + both | **39.79** | yes |
+| 30/55/30, shadows, peds/traffic 10 | **39.46** | yes |
+| 35/60/40, shadows, peds/traffic 8 | **40.16** | yes |
+| 38/62/45, shadows, peds/traffic 10 | **42.36** | yes |
+| Old balanced (18/45/30, low, 10/10) | 50.02 | yes |
+| Old minimum (12/30/30, low, 0/0) | 43.98 | yes |
+| 36/60/42, 38/62/45 with 15/15, 42/66/50 | **withdrawn** - these runs measured the performance preset | **no** |
 
-What that says, honestly:
+What that supports, and what it does not:
 
-1. **Repeat variance is the dominant term.** One configuration measured 42.36 and 38.86 ms in two runs - 3.5 ms apart.
-   A difference below ~2 ms between single runs of *different* presets is not resolvable by this harness; claims at the
-   0.5 ms level are not supported.
-2. **Mipmaps are neutral** (39.78 vs 39.78). Water measured 1.7 ms *faster*, which is more likely where the route was
-   than a saving; it is certainly not a cost. Both stay on.
-3. **Population and view, anywhere in 30-42 / 55-66, land at ~39.5-40.2 ms** - now shown at three view settings (36/60/42,
-   38/62/45, 42/66/50, all 39.78-39.79) rather than inferred from one pair. A full street with a long view
-   (`42/66/50`, peds/traffic 10, shadows) costs the same as the empty performance preset inside the noise - which is why
-   `x_preset=wide` is the recommended setting: same measured cost, much more city on screen.
-4. The large differences the earlier table carries (defaults 52.1 vs performance 40.0) are well outside this noise and
-   stand; row-to-row differences of a millisecond or two in that table should be read with this spread in mind.
+1. **Repeat variance is real**: one configuration measured 42.36 and 38.86 in two runs *before* the contamination was
+   understood, and the 38.86 run turned out to be the performance preset. Variance is therefore unknown at the 1-3 ms
+   level; treat single runs as indicative.
+2. **Mipmaps are neutral** (39.78 vs 39.78). Water measured 1.7 ms *faster*, most likely where the route went rather
+   than a saving; it is at least not a cost. Both stay on.
+3. **The short view with a populated street is at the cap**: 30/55/30 with peds/traffic 10 measures 39.46, and 35/60/40
+   with 8/8 measures 40.16 - both at or within a hair of the 40.0 ms the 25 Hz cap allows.
+4. **Widening to 38/62/45 with a full population costs ~2.9 ms** (42.36), i.e. about 23.6 presents/s. The clean sweep
+   that was meant to bracket this around 36-42 is being re-run with the cfg reset; until those land, `x_preset=wide`
+   should be treated as **unconfirmed** rather than recommended.
 
 ## Pick a preset with one key (b192)
 
@@ -96,7 +105,7 @@ as soon as you delete the `x_preset` line).
 | `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
 | `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
 | `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
-| `wide` | `draw_distance=38 detail=62 drive_distance=45 shadows=on peds=10 traffic=10` | **39.8-42.4 ms** (route-window mean, two runs) - the best image at the cap; 42/66/50 measured 39.79 |
+| `wide` | `draw_distance=38 detail=62 drive_distance=45 shadows=on peds=10 traffic=10` | **42.36 ms = 23.6/s** - one clean run, about 2.9 ms over the cap; the bracket sweep is being re-run, so treat this as the current best *guess* at a richer image, not a confirmed one |
 
 It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
 not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
