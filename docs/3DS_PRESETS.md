@@ -79,7 +79,8 @@ Only configurations whose `settings:` line matches their intent are listed. Rout
 | 38/62/45, shadows, peds/traffic 10 | **42.36** (two clean runs, identical) | yes |
 | Old balanced (18/45/30, low, 10/10) | 50.02 | yes |
 | Old minimum (12/30/30, low, 0/0) | 43.98 | yes |
-| 36/60/42, 38/62/45 with 15/15, 42/66/50 | **withdrawn** - these runs measured the performance preset | **no** |
+| 36/60/42, shadows, peds/traffic 10 | **40.45** | yes |
+| 42/66/50, shadows, peds/traffic 10 | **42.46** | yes |
 
 What that supports, and what it does not:
 
@@ -90,10 +91,10 @@ What that supports, and what it does not:
    than a saving; it is at least not a cost. Both stay on.
 3. **The short view with a populated street is at the cap**: 30/55/30 with peds/traffic 10 measures 39.46, and 35/60/40
    with 8/8 measures 40.16 - both at or within a hair of the 40.0 ms the 25 Hz cap allows.
-4. **Widening to 38/62/45 with a full population costs ~2.6 ms** (42.36 ms, reproduced exactly by a second clean
-   run), i.e. about 23.6 presents/s - this preset does **not** hold the cap, so it is not the recommended one. The bracket
-   sweep (36/60/42, 42/66/50, population 15, shadows off) is measuring what does; `x_preset=wide` will be re-pointed at
-   the best of those once they land.
+4. **The view is a cliff, then a shelf.** With a full population and shadows: 30/55/30 = 39.46, 36/60/42 = **40.45**,
+   38/62/45 = 42.36, 42/66/50 = 42.46. So the step from 36 to 38 costs ~1.9 ms and beyond 38 nothing more; 36/60/42 is
+   the richest view that still sits within half a millisecond of the cap (~24.7 presents/s). That is what `x_preset=wide`
+   is being re-pointed at, pending the shadows-off and population-15 rows.
 
 ## Pick a preset with one key (b192)
 
