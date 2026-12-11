@@ -38,13 +38,23 @@ while ($true) {
     Set-Content -Path $offsetFile -Value $len
     if ($block.Count -eq 0) { continue }
     Add-Content -Path $doc -Value $block -Encoding UTF8
-    git add docs/3DS_CAMPAIGN_LOG.md 2>&1 | Out-Null
-    git -c user.name='ps2rc-campaign' -c user.email='campaign@local' commit -q -m ("campaign log: " + $block.Count + " result(s)") 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        $push = git push github HEAD:main 2>&1
-        if ($LASTEXITCODE -eq 0) { Log ("pushed " + $block.Count + " result(s) to main") }
-        else { Log ("push failed: " + ($push -join ' ')) }
+    # Retry through a locked index: this shell and an interactive commit can collide (2026-12-12: a checkout failed with
+    # "pathspec did not match" while this shell held the ref). Wait rather than race.
+    $ok = $false
+    for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+        if (Test-Path (Join-Path $root '.git\index.lock')) { Start-Sleep -Seconds 2; continue }
+        git add docs/3DS_CAMPAIGN_LOG.md 2>&1 | Out-Null
+        git -c user.name='ps2rc-campaign' -c user.email='campaign@local' commit -q -m ("campaign log: " + $block.Count + " result(s)") 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { $ok = $true } else { Start-Sleep -Seconds 2 }
+    }
+    if ($ok) {
+        $pushed = $false
+        for ($i = 0; $i -lt 20 -and -not $pushed; $i++) {
+            $push = git push github HEAD:main 2>&1
+            if ($LASTEXITCODE -eq 0) { $pushed = $true; Log ("pushed " + $block.Count + " result(s) to main") }
+            else { Log ("push failed, retrying: " + ($push -join ' ')); Start-Sleep -Seconds 5 }
+        }
     } else {
-        Log "nothing to commit (already logged)"
+        Log "commit did not land after retries"
     }
 }
