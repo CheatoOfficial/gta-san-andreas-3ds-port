@@ -37,9 +37,14 @@ turns it off; `x_trainer_test=S` (with `x_trainer_test_code=N`) fires one code S
 weapons sequence (`R1, release, R2, release, L1, release, R2, ...`), so the typing works - but the wanted-level and
 weapons codes produced no visible change in two runs (the HUD, the world state and the captures stayed identical to the
 control). That means one of: the button sequences differ in this PAL build, or the detector wants a different cadence.
-Guessing again is not the way to settle it; the next step is to read the game's **own** cheat table out of the boot
-program (the sequences are data in the game, and the "cheat activated" code path leads to the table), then use those
-exact sequences. Until then treat the hotkeys as unconfirmed, and money is not offered at all.
+Guessing again is not the way to settle it. A bounded search of the boot program (5.68 MB) for the sequences as
+button-mask arrays found **nothing** - not little- or big-endian u16, not their inverses, not u32 forms - and the only
+"CHEAT" strings in the file are clothing model names (`CHEAT8`, `CHEAT1`). So the table is not stored as raw masks: it
+is most likely an array of button *ids* or a rolling input history compared against constants inside the routine that
+consumes the pad. Settling it needs a reverse-engineering pass on that routine (the project's REA tooling is the right
+instrument), not a data scan. The cheap alternative is a real console: the codes are the published PS2 ones, and with
+the real pad nothing else leaks into the sequence, so a 30-second test on hardware may simply work where the emulator
+route could not. Until then treat the hotkeys as unconfirmed, and money is not offered at all.
 
 This is deliberately not memory writes: none of these effects needs a guest field address, and a wrong address in this
 game corrupts state silently.
