@@ -114,7 +114,7 @@ const HleCfgAlias *hle_cfg_alias_table(int *n)
 }
 
 /* ------------------------------------------------------------------ presets
- * x_preset = performance | balanced | quality: the measured presets of docs/3DS_PRESETS.md as one setting, so a player
+ * x_preset = performance | balanced | wide | compact | quality: the measured presets of docs/3DS_PRESETS.md as one setting, so a player
  * can pick "faster" or "prettier" without copying six lines. A key the player sets in the same file always wins - the
  * preset only fills in what was left at its code default. Values are the published rows:
  *   performance  draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0  traffic=0   40.03 ms = 25.0/s
@@ -143,6 +143,16 @@ static const PresetKey preset_wide[] = {
     {"draw_distance", "36"}, {"detail", "60"}, {"drive_distance", "42"},
     {"shadows", "1"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
 };
+/* "compact": the Old 3DS row. Before b204 the Old lane could not hold 25 fps at any view (its conversion caches were
+   disabled and cost 13-14 ms), so its published settings were draw 18. b204 set the compact profile's lit_cache_kb and
+   the lane now locks 25.00 presents/s, which pays for a wider view. Measured on the deterministic route window, peds
+   10/10, shadows off, mipmaps on: 18 m = 40.00 ms (14.3% of frames over 40 ms), 22 m = 40.01 (18.5%), 26 m = 39.09 but
+   the first texture-allocation failures appear, 30 m = 40.61 with 1270 failures (the compact profile's texture budget
+   is 2 MiB). 22 m is the widest view with no texture failures at a locked 25. See docs/3DS_PERFORMANCE.md. */
+static const PresetKey preset_compact[] = {
+    {"draw_distance", "22"}, {"detail", "45"}, {"drive_distance", "30"},
+    {"shadows", "0"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
+};
 
 int hle_preset_apply(void)
 {
@@ -152,9 +162,10 @@ int hle_preset_apply(void)
     if (!strcmp(wanted, "performance")) table = preset_performance;
     else if (!strcmp(wanted, "balanced")) table = preset_balanced;
     else if (!strcmp(wanted, "wide")) table = preset_wide;
+    else if (!strcmp(wanted, "compact")) table = preset_compact;
     else if (!strcmp(wanted, "quality")) table = preset_quality;
     else {
-        LOG("preset: x_preset=%s is not a preset (performance, balanced, wide, quality); ignored\n", wanted);
+        LOG("preset: x_preset=%s is not a preset (performance, balanced, wide, compact, quality); ignored\n", wanted);
         return 0;
     }
     int applied = 0, kept = 0;

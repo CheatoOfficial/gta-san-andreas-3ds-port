@@ -152,3 +152,27 @@ So the Old 3DS reaches a locked 25 fps at its full settings - no draw-distance c
 and still has about 9.5 ms of headroom to spend. That headroom is what the next Old runs measure: the lane was
 population-bound (10 -> 15 cost 10.5 ms) and view-culled (18 m -> 22 m tightened the static cut band), so both can now
 be raised towards the point where 25 fps starts to slip again.
+### What the Old lane does with the 9.5 ms (b204/b205)
+
+With the conversion caches on, the Old lane is no longer work-limited at its old view: it holds the limiter at exactly
+40.00 ms and the old 18 m is no longer where the budget ends. Raising one thing at a time from the Old baseline
+(draw 18 / detail 45 / mipmaps on / shadows off / peds 10 traffic 10):
+
+| Old setting | route-window mean | p50 | p90 | over 40 ms | texture-allocation failures |
+|---|---|---|---|---|---|
+| draw 18, peds 10 (baseline) | 40.00 ms (25.00/s) | 39 | 42 | 14.3 % | 0 |
+| **draw 22, peds 10** | **40.01 ms (25.00/s)** | 39 | 43 | 18.5 % | **0** |
+| draw 26, peds 10 | 39.09 ms (25.58/s) | 38 | 43 | 19.2 % | 3 |
+| draw 30, detail 55, peds 10 | 40.61 ms (24.62/s) | 38 | 50 | 40.2 % | **1270** |
+| draw 18, peds 14 | 43.56 ms (22.96/s) | 38 | 40 | - | 0 |
+
+Two things the curve says. The compact profile's texture budget (2 MiB) is what ends the Old view, not the CPU: at 30 m
+the lane logs 1270 failed texture allocations, a visual failure that a frame-time number would hide. And the crowd is
+still expensive: 10 -> 14 peds drops the lane out of 25 fps (43.56 ms), so the Old row keeps 10/10.
+
+So the Old 3DS ships as **`x_preset=compact`** - draw 22, detail 45, drive 30, shadows off, peds 10, traffic 10 - one key
+that names the widest view holding a locked 25.00 presents/s with no texture failures. It replaced an 18 m row that was
+chosen when the lane could not hold 25 fps at any view at all.
+
+The New lane is deliberately unchanged: it already had the conversion caches, so b204/b205 add nothing to it, and the
+same-build control (`wide-base-205`) has to stay at its recorded 40.46 ms / 33.5% for the comparison to mean anything.

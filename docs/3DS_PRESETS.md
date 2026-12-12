@@ -107,16 +107,17 @@ What that supports, and what it does not:
 
 ## Pick a preset with one key (b192)
 
-`x_preset=performance` / `balanced` / `quality` applies the table's row as one switch: it sets the six keys it names,
+`x_preset=performance` / `balanced` / `compact` / `quality` applies the table's row as one switch: it sets the six keys it names,
 overriding whatever the file says for those keys (the individual lines stay in the file, unchanged, and take over again
 as soon as you delete the `x_preset` line).
 
 | `x_preset` | sets | measured |
 |---|---|---|
 | `performance` | `draw_distance=30 detail=55 drive_distance=30 shadows=off peds=0 traffic=0` | 40.03 ms = 25.0/s (the PAL cap) |
-| `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s |
+| `balanced` | the same with `shadows=on peds=10 traffic=10` | 42.98 ms = 23.3/s (measured before b204; the Old lane is roughly 9.5 ms faster now, not yet re-measured) |
 | `quality` | `draw_distance=40 detail=70 drive_distance=75 shadows=on peds=25 traffic=25` | 52.11 ms = 19.2/s |
 | `wide` | `draw_distance=36 detail=60 drive_distance=42 shadows=on peds=10 traffic=10` | **40.45 ms = 24.7/s** - the richest view within half a millisecond of the cap. Verified twice: the explicit-key run and `x_preset=wide` on the shipped b201 build, both 40.45 with the settings line showing 36/60/42 + shadows + 10/10 |
+| `compact` | `draw_distance=22 detail=45 drive_distance=30 shadows=off peds=10 traffic=10` | **40.01 ms = 25.0/s locked on the Old 3DS** (b204/b205): 18 m is 40.00 too and smoother (14.3% of frames over 40 ms vs 18.5%), 26 m is 39.09 but the first texture-allocation failures appear, 30 m is 40.61 with 1270 of them. 22 m is the widest Old view that holds 25 fps with no texture failures |
 
 It is a config key, not a menu, because the in-game settings menu (`hle/psp/hle_menu.cpp`) is the PSP's ImGui and is
 not compiled into the 3DS build; on the console the choice lives in `sdmc:/3ds/ps2rc-sa/ps2rc.cfg`. The port logs
