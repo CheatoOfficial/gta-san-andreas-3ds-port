@@ -180,7 +180,9 @@ while (-not (Test-Path $stopFile) -and (Get-Date) -lt $deadline) {
     }
     $state.state = 'idle'; $state.run = ''
     Write-Status $state
-    Start-Sleep -Seconds 5
+    # Every planned measurement has landed and the loop is verifying the shipped build: one control every ~25 minutes is
+    # enough to catch a regression without burning the machine. Planned runs still follow each other immediately.
+    if ($r.n -like 'regress-*') { Start-Sleep -Seconds 1500 } else { Start-Sleep -Seconds 5 }
 }
 Log ("watchdog stop (runs " + $state.runs + ", failures " + $state.failures + ")")
 Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
