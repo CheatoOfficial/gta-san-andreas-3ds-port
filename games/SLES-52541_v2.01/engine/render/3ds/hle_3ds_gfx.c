@@ -811,9 +811,54 @@ static void quit_to_home(void)
     svcExitProcess();                      /* no atexit handlers, no NDSP/C3D shutdown on a suspended app */
 }
 
+/* Frame-time histogram (x_framehist=1): the tail is what a player feels, and the 120-frame timing lines average it away.
+   Buckets are 1 ms wide up to 255 ms; the report gives the percentiles and the share of frames over the 25 Hz budget. */
+static uint64_t hist_last_tick;
+static uint32_t hist_bucket[256];
+static uint32_t hist_frames, hist_worst;
+static int hist_on = -1;
+
+static void hist_report(void)
+{
+    uint32_t cum = 0, p50 = 0, p90 = 0, p99 = 0, p999 = 0, over = 0;
+    for (unsigned d = 0; d < 256; ++d) {
+        const uint32_t n = hist_bucket[d];
+        if (!n) continue;
+        const uint32_t before = cum;
+        cum += n;
+        if (!p50 && cum * 2 >= hist_frames) p50 = d;
+        if (!p90 && cum * 10 >= hist_frames * 9u) p90 = d;
+        if (!p99 && cum * 100 >= hist_frames * 99u) p99 = d;
+        if (!p999 && cum * 1000 >= hist_frames * 999u) p999 = d;
+        if (d > 40) over += n;
+        (void)before;
+    }
+    LOG("frame hist: %u frames, p50 %u ms p90 %u p99 %u p99.9 %u worst %u | over 40 ms: %u (%.2f%%)\n",
+        hist_frames, p50, p90, p99, p999, hist_worst, over, hist_frames ? 100.0 * over / hist_frames : 0.0);
+    memset(hist_bucket, 0, sizeof hist_bucket);
+    hist_frames = 0;
+    hist_worst = 0;
+}
+
+static void hist_tick(void)
+{
+    if (hist_on < 0) hist_on = hle_x_opt("framehist", 0);
+    if (!hist_on) return;
+    const uint64_t t = svcGetSystemTick();
+    if (hist_last_tick) {
+        uint32_t dt = (uint32_t)((t - hist_last_tick) / (SYSCLOCK_ARM11 / 1000u));
+        if (dt > 255) dt = 255;
+        if (dt > hist_worst) hist_worst = dt;
+        hist_bucket[dt]++;
+        if (++hist_frames >= 600) hist_report();
+    }
+    hist_last_tick = t;
+}
+
 void hle_3ds_gfx_present(void)
 {
     if (!gfx_ready) return;
+    hist_tick();
     /* HOME Menu, power button and lid close are only handled inside aptMainLoop (it blocks while the game is suspended);
        without it the HOME button did nothing on hardware. false = the user closed the game from the HOME Menu. */
     if (!aptMainLoop()) quit_to_home();

@@ -69,15 +69,13 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 5: Old-lane refinements. Its frame time hides what it draws, so every row also has to be read against the
-  # static-cut band in session.log. Questions: does a shorter view relax the band further (more buildings), can Old
-  # afford a small crowd at 5/5, is full texture resolution free there like it is on New, and do mipmaps cost anything.
-  @{ n='old3-view14';   b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=14;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='old3-view16';   b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=16;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='old3-view18b';  b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='old3-peds5';    b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=5;traffic=5;w3d_bb=0' },
-  @{ n='old3-texfull';  b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=full;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='old3-mip';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;mipmaps=1;w3d_bb=0' }
+  # Stage 6: the tail. `x_framehist=1` (b202) logs p50/p90/p99/p99.9 and the share of frames over the 25 Hz budget every
+  # 600 frames, which is the only honest way to answer "25 fps with no 1% drops" - the 120-frame means hide the spikes.
+  @{ n='hist-new-wide'; b='b202-profile';     o=$false; d=720; cfg='x_shots=0;x_preset=wide;x_framehist=1;w3d_bb=0' },
+  @{ n='hist-new-perf'; b='b202-profile';     o=$false; d=720; cfg='x_shots=0;x_preset=performance;x_framehist=1;w3d_bb=0' },
+  @{ n='hist-new-view32'; b='b202-profile';   o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
+  @{ n='hist-old-18';   b='b202-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=full;mipmaps=1;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
+  @{ n='hist-old-14';   b='b202-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=14;detail=45;drive_distance=30;textures=full;mipmaps=1;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0' }
 )
 
 function Summarize($name, $log) {
@@ -190,7 +188,10 @@ while (-not (Test-Path $stopFile) -and (Get-Date) -lt $deadline) {
     Write-Status $state
     # Every planned measurement has landed and the loop is verifying the shipped build: one control every ~25 minutes is
     # enough to catch a regression without burning the machine. Planned runs still follow each other immediately.
-    if ($r.n -like 'regress-*') { Start-Sleep -Seconds 1500 } else { Start-Sleep -Seconds 5 }
+    # Interruptible idle: sleep in 10 s steps and honour the stop file (and the deadline) while idling, so stopping the
+    # campaign never waits out a 25-minute gap.
+    $wait = if ($r.n -like 'regress-*') { 1500 } else { 5 }
+    for ($s = 0; $s -lt $wait -and -not (Test-Path $stopFile) -and (Get-Date) -lt $deadline; $s += 10) { Start-Sleep -Seconds 10 }
 }
 Log ("watchdog stop (runs " + $state.runs + ", failures " + $state.failures + ")")
 Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
