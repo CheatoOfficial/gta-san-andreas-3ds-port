@@ -195,8 +195,13 @@ while (-not (Test-Path $stopFile) -and (Get-Date) -lt $deadline) {
     # enough to catch a regression without burning the machine. Planned runs still follow each other immediately.
     # Interruptible idle: sleep in 10 s steps and honour the stop file (and the deadline) while idling, so stopping the
     # campaign never waits out a 25-minute gap.
+    # Both watchdog deaths on 2026-12-12 happened during the long idle sleep, never mid-run, so the idle is walked in
+    # 60 s steps with a status write each step: the process stays visibly active and loop-status.json stays fresh.
     $wait = if ($r.n -like 'regress-*') { 1500 } else { 5 }
-    for ($s = 0; $s -lt $wait -and -not (Test-Path $stopFile) -and (Get-Date) -lt $deadline; $s += 10) { Start-Sleep -Seconds 10 }
+    for ($s = 0; $s -lt $wait -and -not (Test-Path $stopFile) -and (Get-Date) -lt $deadline; $s += 60) {
+        Start-Sleep -Seconds 60
+        Write-Status $state
+    }
 }
 Log ("watchdog stop (runs " + $state.runs + ", failures " + $state.failures + ")")
 Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
