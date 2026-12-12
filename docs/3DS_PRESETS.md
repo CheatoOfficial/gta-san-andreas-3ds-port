@@ -87,7 +87,11 @@ Only configurations whose `settings:` line matches their intent are listed. Rout
 
 What that supports, and what it does not:
 
-1. **Repeat variance is real**: one configuration measured 42.36 and 38.86 in two runs *before* the contamination was
+1. **The control series, so the noise is visible**: the same performance configuration measured 39.78, 39.78, 39.79,
+   39.77, 39.79 and then **38.15** on the next build, whose only change is an inert preset constant. A 1.6 ms swing on an
+   identical configuration means a single control run can only catch a regression larger than about 2 ms - which is
+   exactly why every sub-2 ms claim in this document was withdrawn.
+2. **Repeat variance is real**: one configuration measured 42.36 and 38.86 in two runs *before* the contamination was
    understood, and the 38.86 run turned out to be the performance preset. Variance is therefore unknown at the 1-3 ms
    level; treat single runs as indicative.
 2. **Mipmaps are neutral** (39.78 vs 39.78), and so is texture resolution: `textures=low` at the wide view measured 40.45,
