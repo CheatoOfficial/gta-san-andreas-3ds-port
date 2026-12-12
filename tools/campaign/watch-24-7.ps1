@@ -17,6 +17,14 @@ $pidFile = Join-Path $root '3ds-work\watch.pid'
 $deadline = (Get-Date).AddHours($Hours)
 
 # --- single instance -------------------------------------------------------------------------------------------
+# A named mutex, not just the pid file: the pid file was deleted by hand more than once during development, which let a
+# second watchdog run alongside the first for hours (2026-12-12, a 05:10 instance survived every restart). The OS
+# enforces this one, so only one campaign can hold the emulator at a time.
+$mutex = New-Object System.Threading.Mutex($false, 'Global\PS2RC3DS-CampaignWatch')
+if (-not $mutex.WaitOne(0)) {
+    Write-Output "watch-24-7: another campaign watchdog holds the mutex; exiting"
+    exit 0
+}
 if (Test-Path $pidFile) {
     $old = Get-Content $pidFile -ErrorAction SilentlyContinue
     if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) {
