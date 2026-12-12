@@ -61,11 +61,15 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 4: the 30-minute soaks the validation matrix still lists as pending, on the shipped builds, at the measured
-  # best settings. MAX_SECONDS=1800 builds; the harness deadline is 33 minutes so the run ends by itself.
-  @{ n='soak-new-30';  b='b201-soak';        o=$false; d=1980; cfg='x_shots=0;x_preset=wide;w3d_bb=0' },
-  @{ n='soak-old-30';  b='b201-old-profile'; o=$true;  d=1980; cfg='x_shots=0;draw_distance=22;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
-  @{ n='soak-new-ctl'; b='b201-profile';     o=$false; d=720;  cfg='x_shots=0;x_preset=performance;w3d_bb=0' }
+  # Stage 5: Old-lane refinements. Its frame time hides what it draws, so every row also has to be read against the
+  # static-cut band in session.log. Questions: does a shorter view relax the band further (more buildings), can Old
+  # afford a small crowd at 5/5, is full texture resolution free there like it is on New, and do mipmaps cost anything.
+  @{ n='old3-view14';   b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=14;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='old3-view16';   b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=16;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='old3-view18b';  b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='old3-peds5';    b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=5;traffic=5;w3d_bb=0' },
+  @{ n='old3-texfull';  b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=full;shadows=0;peds=10;traffic=10;w3d_bb=0' },
+  @{ n='old3-mip';      b='b201-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=low;shadows=0;peds=10;traffic=10;mipmaps=1;w3d_bb=0' }
 )
 
 function Summarize($name, $log) {
