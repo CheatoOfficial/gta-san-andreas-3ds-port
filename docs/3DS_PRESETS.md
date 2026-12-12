@@ -472,3 +472,29 @@ None of this changes the standing conclusion on work: the frame is ~34 ms of gue
 slot, and no mechanical 4-5 ms removal exists (mesh_guest=0 was measured *slower*, b161; chunking is closed, b162/b163;
 the VU0 matvec HLE was the last real win, b164, 0.51 ms). What the table adds is that ~2 ms of removed work is worth far
 more in tail than in mean - which is why the view/population trade is worth measuring precisely.
+
+### The New lane's tail, measured one variable at a time (2026-12-12)
+
+b204 also serves as a same-build control for the New lane (the compact-profile change does not touch it), so these four
+runs differ only in the setting named. `over 40 ms` is the share of frames that miss the two-vblank slot.
+
+| run | change from wide (36/60/42, shadows on, 10/10) | route mean | p50 | p90 | over 40 ms |
+|---|---|---|---|---|---|
+| `wide-base-h` | none (control) | 40.46 ms | 39 | 46 | 33.5 % |
+| `wide-noshadow-h` | shadows off | 40.40 ms | 39 | 47 | **36.7 %** |
+| `wide-peds5-h` | peds/traffic 5 | 39.86 ms | 38 | 45 | **28.7 %** |
+
+So on the New lane:
+
+- **Shadows are not the tail.** Turning them off recovers 0.06 ms of the mean and leaves the over-40 share where it
+  was (36.7 % vs 33.5 % - if anything worse, which is noise at this sample size). The preset table's 0.37 ms figure was
+  right as a mean and irrelevant to smoothness. Dropping shadows buys nothing here.
+- **Population is a real but small tail lever.** Halving peds and traffic takes the mean under 40 ms for the first time
+  (39.86) and takes 4.8 points off the over-40 share, for a visible price on the street.
+- **The frame is quantised, not free-running.** The New control's 120-frame windows read 38-44 ms, while every Old
+  window with the b204 cache reads exactly 40: Old now has slack and the limiter holds two vblanks, New does not and
+  drifts. That is the whole difference between the two lanes' smoothness, and it is why only work (or workload) moves it.
+
+For comparison, the known draw-distance curve on this route: 36 m 33.5 %, 32 m 27.2 %, 28 m with peds 5 20.5 %. So on
+the New lane a locked 25 fps needs roughly 28 m of draw distance (or the equivalent in population) - a real image cost,
+unlike the Old lane's fix, which was free.
