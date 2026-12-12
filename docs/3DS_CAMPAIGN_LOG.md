@@ -89,3 +89,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 14:57 [14:57:13] FAIL old-cache18: no session.log after the run
 - 2026-12-12 15:03 [15:02:55] build ok: ps2rc-sa-b203-old-profile-emulator-only.cxi
 - 2026-12-12 15:11 [15:10:26] DONE old-cache18 | route-window mean 49.54 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=18 detail=45 drive=30 shadows=off peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44316 linear_KiB=8192
+- 2026-12-12 15:20 [15:19:22] build ok: ps2rc-sa-b204-old-profile-emulator-only.cxi
