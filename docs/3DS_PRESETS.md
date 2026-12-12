@@ -208,8 +208,18 @@ blows out.
 
 **The target is not a 40 ms average, it is a p99 under 40 ms.** That means the per-frame work has to leave roughly 4-5 ms
 of headroom, not 0 - which is why `performance` (mean 39.8) should be expected to have a similar tail, and why presets
-were never going to deliver "25 with no 1% drops" at the settings that measure 25.0. Measured tails per preset follow in
-the campaign log; the settings that clear the bar will be the recommendation.
+were never going to deliver "25 with no 1% drops" at the settings that measure 25.0.
+
+Measured on two presets, the tails differ in *cause*, which decides what can be fixed:
+
+| preset | p50 | p90 | p99 | over 40 ms | what the slow frames are |
+|---|---|---|---|---|---|
+| performance (39.76 mean) | 38 | 42 | 96 | 14.8 % | mostly **waiting**: `idle.pace` 54-59 ms of a 100-120 ms frame (vblank waits), plus streaming 10-26 ms |
+| wide (40.43 mean) | 39 | 46 | 62 | 33.5 % | a genuine **render overrun**: `render_scene` alone 43-61 ms on those frames |
+
+On `wide` the overruns are geometry, so a lower view should fix them; on `performance` they are vblank waits and streaming
+hitches, which no preset setting changes. That is the real division of the problem: render overruns are a settings
+question, pacing and streaming hitches are not (the 163 ms `camera_show` hitch seen on real hardware is the same class).
 
 ## The presets to copy into ps2rc.cfg
 **Quality** - the shipped defaults, the best image the port draws (19.2 presents/s):
