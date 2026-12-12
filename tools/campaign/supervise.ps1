@@ -17,8 +17,14 @@ while (-not (Test-Path $stopFile)) {
         Write-Output ("[" + (Get-Date -Format 'HH:mm:ss') + "] watchdog absent - starting it")
         # Keep the watchdog's own output: a supervisor-started watchdog used to have no log at all, so a crash left
         # nothing to read. The pair of files is rotated on each start.
-        $out = Join-Path $root '3ds-work\watchdog.out.log'
-        $err = Join-Path $root '3ds-work\watchdog.err.log'
+        # One log per start: -RedirectStandardOutput truncates, so a shared name destroyed the crashed instance's
+        # output (the only evidence of a death). Timestamped names keep every death readable; old ones are pruned.
+        $stamp = Get-Date -Format 'MMdd-HHmmss'
+        $out = Join-Path $root ('3ds-work\watchdog-' + $stamp + '.out.log')
+        $err = Join-Path $root ('3ds-work\watchdog-' + $stamp + '.err.log')
+        Get-ChildItem (Join-Path $root '3ds-work') -Filter 'watchdog-*.out.log' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -Skip 8 |
+            ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
         Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @(
             '-NoProfile','-ExecutionPolicy','Bypass','-File','tools/campaign/watch-24-7.ps1','-Hours','24'
         ) -WorkingDirectory $root -RedirectStandardOutput $out -RedirectStandardError $err | Out-Null

@@ -424,3 +424,18 @@ The remaining top costs are all guest code - `render_scene` 6.8, `camera_show` 6
 `render_list_build` 2.78 - while the port's own share is small: mesh conversion 1.7 ms and submit 5.8 ms (3.1 of it
 world draw calls). That is the honest shape of the budget: clearing the 2-vblank boundary would need work taken out of
 translated game code, not out of the renderer, and no configuration lever found so far does that.
+
+### Correction: `camera_show` is the flip, not a camera (2026-12-12)
+
+`zones.def` defines `ZONE(0039b5b0, camera_show, PZF_HW)` with the comment "the flip: driver DMA queue / frame wait". So
+the 6.57 ms attributed to "camera_show" is the frame **waiting for vblank**, not camera work, and the 164 ms figures in
+the slowest-iteration lines are long waits (a frame that missed about eight vblanks), not CPU time in a function.
+
+That explains the `camera_reuse` result - 100/300/600 cm all measured 40.24 ms with unchanged "camera_show" self time,
+because the knob never applied to that function. It is the flip.
+
+It also means the periodic 90-180 ms stalls are frames that were **already late before the flip**, or a vblank service
+that paused. Two contributors are possible and not yet separated: work earlier in the frame (uninstrumented guest code,
+since the slowest-iteration line sums the zones and lands on the flip), and host contention (these runs happened while
+builds and git pushes were competing for the machine - a confound of the campaign itself). The same 163 ms stall was
+seen on real hardware, so at least part of it is not the emulator.
