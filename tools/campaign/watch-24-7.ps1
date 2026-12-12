@@ -74,11 +74,16 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 10: smoothness by slot. The 25 Hz cap puts ~39.5 ms of work against a 40 ms boundary, so a third of frames take
-  # a third vblank. A 20 fps cap quantises to 3 vblanks (60 ms) with the same work inside 20 ms of slack. If the tail
-  # collapses here, "smooth 20" is a genuine choice for anyone who values consistency over the 25 average.
-  @{ n='smooth20-wide';  b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;fps_cap=20;x_framehist=1;w3d_bb=0' },
-  @{ n='smooth20-h32';   b='b202-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;fps_cap=20;x_framehist=1;w3d_bb=0' }
+  # Stage 11: what actually buys smoothness at the wide view. The recorded tail (share of frames over 40 ms, i.e. slipping
+  # a whole vblank) falls with the view - 36 m 33.5%, 32 m 27.2%, 28 m 20.5% - so the next question is which of the two
+  # rich-image settings owns that tail. Only one variable changes per run, against the wide baseline (36/60/42, shadows
+  # on, 10/10, 33.5% over 40 ms); every run keeps x_framehist so p50/p90/p99 and the over-40 share are comparable.
+  #   shadows: the preset table claims 0.37 ms at the wide view, which is a *mean* - the histogram above says the tail,
+  #   not the mean, is what separates a smooth 25 from a jittery one, and shadows were never isolated on it.
+  #   population: 10/10 costs 2.9 ms in the preset table (balanced vs performance), also never isolated at 36 m.
+  @{ n='wide-noshadow'; b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
+  @{ n='wide-peds5';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=5;traffic=5;x_framehist=1;w3d_bb=0' },
+  @{ n='wide-h34';       b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=34;detail=59;drive_distance=40;shadows=1;peds=10;traffic=10;x_framehist=1;w3d_bb=0' }
 )
 
 function Summarize($name, $log) {

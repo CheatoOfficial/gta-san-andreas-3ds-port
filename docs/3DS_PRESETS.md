@@ -439,3 +439,36 @@ that paused. Two contributors are possible and not yet separated: work earlier i
 since the slowest-iteration line sums the zones and lands on the flip), and host contention (these runs happened while
 builds and git pushes were competing for the machine - a confound of the campaign itself). The same 163 ms stall was
 seen on real hardware, so at least part of it is not the emulator.
+
+### Smoothness is a tail question, and the tail is set by the view (2026-12-12)
+
+Mining every run that recorded `x_framehist=1` gives one comparable table (median over each run's windows). "over 40 ms" is
+the share of frames that miss the two-vblank slot and take three, which is what is actually felt as a jitter:
+
+| run | draw / detail / drive | shadows | peds / traffic | p50 | p90 | p99 | over 40 ms |
+|---|---|---|---|---|---|---|---|
+| hist-new-wide  | 36/60/42 | on  | 10/10 | 39 | 46 | 62 | **33.5 %** |
+| tail-new-h32-10| 32/56/38 | on  | 10/10 | 38 | 45 | 62 | 27.2 % |
+| tail-new-h30-5 | 30/55/30 | on  | 5/5   | 38 | 44 | 60 | 27.1 % |
+| tail-new-h28-5 | 28/52/34 | on  | 5/5   | 39 | 44 | 74 | 20.5 % |
+| hist-new-perf  | 30/55/30 | off | 0/0   | 38 | 42 | 96 | 14.8 % |
+
+Two corrections to the earlier reading of this data:
+
+1. `hist-new-perf` is **not** a fair "performance preset" row: it ran with `peds=0 traffic=0` (the empty-world control), so
+   its 14.8 % is a workload floor, not the preset a player would use. The documented performance preset is 30/55/30 with
+   population 0/0, which is why it matches that run.
+2. The preset table's "shadows cost 0.37 ms at the wide view" is a *mean*. The histogram shows the tail, not the mean, is
+   what decides whether 25 fps is smooth: at a fixed 36 m the median frame is already two vblanks, and the roughness is
+   the 33.5 % of frames that slip to three. A 0.37 ms mean cost can still own a large share of that slip, because the
+   slot has almost no slack left at 36 m.
+
+So the next three runs change exactly one variable each against the wide baseline, all with `x_framehist=1`:
+`wide-noshadow` (36 m, shadows off, 10/10), `wide-peds5` (36 m, shadows on, 5/5) and `wide-h34` (34 m, shadows on, 10/10).
+The question they answer is whether the same smoothness can be bought by dropping shadows or population instead of six
+metres of draw distance - the only lever that has actually moved the tail so far.
+
+None of this changes the standing conclusion on work: the frame is ~34 ms of guest + ~6.5 ms of present against a 40 ms
+slot, and no mechanical 4-5 ms removal exists (mesh_guest=0 was measured *slower*, b161; chunking is closed, b162/b163;
+the VU0 matvec HLE was the last real win, b164, 0.51 ms). What the table adds is that ~2 ms of removed work is worth far
+more in tail than in mean - which is why the view/population trade is worth measuring precisely.
