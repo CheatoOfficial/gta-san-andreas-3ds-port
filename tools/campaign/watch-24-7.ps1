@@ -21,7 +21,12 @@ $deadline = (Get-Date).AddHours($Hours)
 # second watchdog run alongside the first for hours (2026-12-12, a 05:10 instance survived every restart). The OS
 # enforces this one, so only one campaign can hold the emulator at a time.
 $mutex = New-Object System.Threading.Mutex($false, 'Global\PS2RC3DS-CampaignWatch')
-if (-not $mutex.WaitOne(0)) {
+# A mutex whose owner died is abandoned, and WaitOne then THROWS AbandonedMutexException instead of returning false.
+# Uncaught, that killed every restart for two minutes on 2026-12-12 (shell exit 127) - treat it as "we own it now".
+$mine = $false
+try { $mine = $mutex.WaitOne(0) }
+catch [System.Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) {
     Write-Output "watch-24-7: another campaign watchdog holds the mutex; exiting"
     exit 0
 }
