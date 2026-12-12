@@ -110,32 +110,45 @@ see above), and the audio mixer (already limited to 24 voices and measured neutr
   texture-bind de-duplication, and real-time pacing (`x_pace=2` is the 3DS release default because the port runs
   below the game's 25 fps and the clock/audio would otherwise fall behind).
 
-### The Old 3DS re-converts the world every frame (b203, 2026-12-12)
+### The Old 3DS re-converted every mesh every frame (b204, 2026-12-12)
 
-The Old lane's own profile says where its time goes, and it is not the game:
+The Old lane's own profile said where its time went, and it was not the game:
 
 | per frame | New (wide) | Old (draw 18) | Old (draw 10, peds 0) |
 |---|---|---|---|
 | `render_scene_2ef270` self | 6.80 ms | 20.11 ms | 16.15 ms |
 | static conversion | 1.30 ms | 5.10 ms | 4.30 ms |
 | lit conversion | 0.60 ms | 9.40 ms | 8.75 ms |
+| lit split, meshes converted | 0 | 21-33 every frame | 19 every frame |
 
-The Old lane is spending 13-14.5 ms per frame *converting geometry*, against 1.9 ms on New, and the lit cache reports
-`0 hits 0 misses 0 KiB held` on both - so this is not cache thrash inside a working cache. It is the opposite: the
-compact profile (`hle_3ds_profile.c`) clamps the world vertex cache with `.world_cache_kb = 512`, while the New lane
-runs the identical code with the renderer's own default (1792 KB) and converts the same kind of geometry 7x faster.
+New's split report read `convert 0.00 ms (0)` - every lit range was a cache hit - while Old read `convert 10.60 ms
+(33)`. So Old re-converted every mesh, every frame. The cause is one omitted field: both conversion caches (lit ranges
+and static ranges, `w3d_citro3d_adapter.c`) draw their budget from `lit_cache_kb`, and the compact profile never set it,
+so the budget was 0 and `bytes <= budget / 8` could never pass. Nothing was ever cached, and the cache-stats lines said
+so: `0 hits 0 misses 0 KiB held`.
 
-The clamp was there for memory, but the measurement says memory was not the limit: the Old launch reports
-`3DS heap before scheduler: arena_KiB=42196 used_KiB=42164` against a 44316 KiB heap, i.e. about 2.1 MB untouched, and
-`linear_free_KiB=3499`. The vertex cache is a `memalign` on that normal heap (`hle_plat_big_alloc`), so raising it from
-512 KB to 1792 KB costs 1.25 MB and fits.
+b203 first tried the wrong lever: it raised `world_cache_kb`, the 512 KB *draw arena*, to the renderer's default
+1792 KB. Measured `old-cache18` = 49.54 ms, conversion unchanged (5.20 / 9.40) - the arena is not the conversion cache.
+Recorded as a negative so it is not retried.
 
-b203 sets `.world_cache_kb = 1792` for the compact profile - the renderer's default (`w3d_kb`), which makes the clamp a
-no-op - and changes nothing else. The two campaign runs `old-cache18` and `old-cache10` repeat the recorded Old
-baselines exactly (draw 18 / detail 45 / mipmaps on / 10/10 at p50 49 ms = 20.0 per second; draw 10 / peds 0 at p50
-41 ms) so the gain is attributable to the cache alone. If the arena allocation ever fails the renderer logs
-`world3d: no memory for the vertex cache` and turns 3D off, which is the signal to fall back to 1024 KB.
+b204 sets `lit_cache_kb = 1536` on the compact profile, which is the budget the conversions actually use. The entries
+live in linear memory, of which the Old launch leaves 3499 KiB free, and a failed allocation is counted as `lc_nomem`
+and simply converts, so the budget cannot break the lane.
 
-This matters more than the New-lane tail work: Old is 9-11 ms overweight and most of it is one profile constant in our
-own code, not the game's work. At 41 ms (draw 10, nothing drawn) the Old lane cannot reach 25 fps at all today; the
-cache change is the first thing that can move its floor rather than trade image for it.
+`old-lit18` (b204) against `hist-old-18` (b202), same settings - draw 18, detail 45, mipmaps on, shadows off,
+peds/traffic 10 - changes nothing but the budget:
+
+| | b202 | b204 |
+|---|---|---|
+| route-window mean | 50.03 ms (20.0/s) | **40.00 ms (25.00/s)** |
+| per-window values | 45-74 ms, all over the place | 40 ms, one 41 |
+| p50 / p90 | 49 / 58 | **39 / 42** |
+| frames over 40 ms | 99.5 % | **14.3 %** |
+| static conversion | 5.10 ms | 0.60 ms |
+| lit conversion | 9.40 ms | 0.50 ms |
+| lit split conversions | 21-33 per frame | 0 |
+
+So the Old 3DS reaches a locked 25 fps at its full settings - no draw-distance cut, no population cut, mipmaps kept -
+and still has about 9.5 ms of headroom to spend. That headroom is what the next Old runs measure: the lane was
+population-bound (10 -> 15 cost 10.5 ms) and view-culled (18 m -> 22 m tightened the static cut band), so both can now
+be raised towards the point where 25 fps starts to slip again.
