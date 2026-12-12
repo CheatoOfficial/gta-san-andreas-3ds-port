@@ -69,14 +69,14 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 6: the tail. `x_framehist=1` (b202) logs p50/p90/p99/p99.9 and the share of frames over the 25 Hz budget, the
-  # only honest way to answer "25 fps with no 1% drops" - the 120-frame means hide the spikes.
-  @{ n='hist-new-wide';   b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;x_framehist=1;w3d_bb=0' },
-  @{ n='hist-new-perf';   b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=performance;x_framehist=1;w3d_bb=0' },
-  @{ n='hist-old-18';     b='b202-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;textures=full;mipmaps=1;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
-  # Stage 7: how close the Old lane can get to 25 when every compromise is allowed. The cheapest measured configuration so
-  # far is 12/30/30 empty at 43.98 ms (22.7 presents/s); these push the view to its documented floor (10) and add the
-  # far-entity throttles, which were worse at the *default* settings on New but have never been tested at the floor here.
+  # Stage 8: headroom hunt. A 25 fps average is not 25 fps smooth: at ~40 ms of work the frame sits on the 2-vblank
+  # boundary and a third of frames take three vblanks. The target is p99 under the slot, which needs the work at ~35 ms.
+  # No preset measured so far is that light (the cheapest is 39.5), so these three walk down to find one that is.
+  @{ n='tail-new-h28-5';  b='b202-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=28;detail=52;drive_distance=34;shadows=1;peds=5;traffic=5;x_framehist=1;w3d_bb=0' },
+  @{ n='tail-new-h30-5';  b='b202-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=30;detail=55;drive_distance=30;shadows=1;peds=5;traffic=5;x_framehist=1;w3d_bb=0' },
+  @{ n='tail-new-h32-10'; b='b202-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
+  # Stage 7 (kept): how close the Old lane can get to 25 when every compromise is allowed - draw distance at its floor,
+  # then the far-entity throttles, against the measured 12/30/30 reference.
   @{ n='old-min10';       b='b202-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=10;detail=30;drive_distance=30;textures=full;shadows=0;peds=0;traffic=0;x_framehist=1;w3d_bb=0' },
   @{ n='old-min10-aggr';  b='b202-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=10;detail=30;drive_distance=30;textures=full;shadows=0;peds=0;traffic=0;far_ai=10;far_freeze=60;far_collision=10;x_framehist=1;w3d_bb=0' },
   @{ n='old-min10-hard';  b='b202-old-profile'; o=$true; d=720; cfg='x_shots=0;draw_distance=10;detail=30;drive_distance=30;textures=full;shadows=0;peds=0;traffic=0;far_ai=5;far_freeze=30;far_collision=5;x_framehist=1;w3d_bb=0' },
