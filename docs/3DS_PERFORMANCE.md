@@ -109,3 +109,33 @@ see above), and the audio mixer (already limited to 24 voices and measured neutr
   streaming, our vertex-cache reuse). Their `div64`/fixed-point tricks are also moot: the ARM11 has VFP, and the translated hot functions contain only a handful of 32-bit divides (the divide helper is a 32-bit one; 507 static call sites, but only 8 in `render_scene` and 4 in `game_process`, well under a microsecond per frame). Two ideas from them that *did* already land here:
   texture-bind de-duplication, and real-time pacing (`x_pace=2` is the 3DS release default because the port runs
   below the game's 25 fps and the clock/audio would otherwise fall behind).
+
+### The Old 3DS re-converts the world every frame (b203, 2026-12-12)
+
+The Old lane's own profile says where its time goes, and it is not the game:
+
+| per frame | New (wide) | Old (draw 18) | Old (draw 10, peds 0) |
+|---|---|---|---|
+| `render_scene_2ef270` self | 6.80 ms | 20.11 ms | 16.15 ms |
+| static conversion | 1.30 ms | 5.10 ms | 4.30 ms |
+| lit conversion | 0.60 ms | 9.40 ms | 8.75 ms |
+
+The Old lane is spending 13-14.5 ms per frame *converting geometry*, against 1.9 ms on New, and the lit cache reports
+`0 hits 0 misses 0 KiB held` on both - so this is not cache thrash inside a working cache. It is the opposite: the
+compact profile (`hle_3ds_profile.c`) clamps the world vertex cache with `.world_cache_kb = 512`, while the New lane
+runs the identical code with the renderer's own default (1792 KB) and converts the same kind of geometry 7x faster.
+
+The clamp was there for memory, but the measurement says memory was not the limit: the Old launch reports
+`3DS heap before scheduler: arena_KiB=42196 used_KiB=42164` against a 44316 KiB heap, i.e. about 2.1 MB untouched, and
+`linear_free_KiB=3499`. The vertex cache is a `memalign` on that normal heap (`hle_plat_big_alloc`), so raising it from
+512 KB to 1792 KB costs 1.25 MB and fits.
+
+b203 sets `.world_cache_kb = 1792` for the compact profile - the renderer's default (`w3d_kb`), which makes the clamp a
+no-op - and changes nothing else. The two campaign runs `old-cache18` and `old-cache10` repeat the recorded Old
+baselines exactly (draw 18 / detail 45 / mipmaps on / 10/10 at p50 49 ms = 20.0 per second; draw 10 / peds 0 at p50
+41 ms) so the gain is attributable to the cache alone. If the arena allocation ever fails the renderer logs
+`world3d: no memory for the vertex cache` and turns 3D off, which is the signal to fall back to 1024 KB.
+
+This matters more than the New-lane tail work: Old is 9-11 ms overweight and most of it is one profile constant in our
+own code, not the game's work. At 41 ms (draw 10, nothing drawn) the Old lane cannot reach 25 fps at all today; the
+cache change is the first thing that can move its floor rather than trade image for it.

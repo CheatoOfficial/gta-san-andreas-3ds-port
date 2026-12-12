@@ -5,6 +5,11 @@
 #else
 #define NEW_STATIC_BUDGET 0u
 #endif
+/* The Old lane re-converted the world every frame: at the 512 KB cache its own profile logged static conversion
+   4.3 ms/frame and lit 8.75 ms/frame, against 1.3 + 0.6 ms on the New lane, which runs the same code with the
+   default 1792 KB cache. The cache is a memalign on the normal heap, and the Old launch leaves about 2.1 MB of it
+   untouched, so the clamp - not memory - was the cause. 1792 KB matches what the renderer asks for (w3d_kb) and
+   makes the clamp a no-op. Measured by the wide-old-cache* campaign runs; revert to 512 if a heap allocation fails. */
 static const Hle3dsProfile compact_profile = {
     .name = "compact", .compact = 1,
     /* Normal heap must also hold 32 MiB guest RAM, IOP audio and guest-thread stacks.
@@ -14,7 +19,7 @@ static const Hle3dsProfile compact_profile = {
     .overlay_vertices = 8192, .overlay_batches = 512,
     .texture_slots = 512, .texture_bytes = 2u * HLE_3DS_MIB,
     .decode_bytes = 256u * 256u * 4u + 4096u,     /* 256 px 2D textures (fonts); was 128 px */
-    .static_budget = 10000, .min_heap = 40u * HLE_3DS_MIB, .world_cache_kb = 512
+    .static_budget = 10000, .min_heap = 40u * HLE_3DS_MIB, .world_cache_kb = 1792
 };
 /* A constrained New 3DS still has enough heap for 50% more frame geometry
    after the compact cache reduction. Preserve the smaller Old-model budget. */
