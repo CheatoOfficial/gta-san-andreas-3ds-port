@@ -74,13 +74,11 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 9: the profile ranks camera_show at 6.57 ms per iteration - second only to render_scene - and the port already
-  # has a knob for that work: `camera_reuse` is how far the camera may move before it redoes its wall check (default
-  # 25 cm). If the check is being repeated needlessly, raising it buys real time; the risk is the camera clipping through
-  # a wall for a moment, which the owner can judge on hardware. Control is hist-new-wide (36/60/42, 10/10, 39-40 ms).
-  @{ n='cam-reuse-100'; b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;camera_reuse=100;x_framehist=1;w3d_bb=0' },
-  @{ n='cam-reuse-300'; b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;camera_reuse=300;x_framehist=1;w3d_bb=0' },
-  @{ n='cam-reuse-600'; b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;camera_reuse=600;x_framehist=1;w3d_bb=0' }
+  # Stage 10: smoothness by slot. The 25 Hz cap puts ~39.5 ms of work against a 40 ms boundary, so a third of frames take
+  # a third vblank. A 20 fps cap quantises to 3 vblanks (60 ms) with the same work inside 20 ms of slack. If the tail
+  # collapses here, "smooth 20" is a genuine choice for anyone who values consistency over the 25 average.
+  @{ n='smooth20-wide';  b='b202-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=wide;fps_cap=20;x_framehist=1;w3d_bb=0' },
+  @{ n='smooth20-h32';   b='b202-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=32;detail=56;drive_distance=38;shadows=1;peds=10;traffic=10;fps_cap=20;x_framehist=1;w3d_bb=0' }
 )
 
 function Summarize($name, $log) {
