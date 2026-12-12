@@ -74,16 +74,25 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 11: what actually buys smoothness at the wide view. The recorded tail (share of frames over 40 ms, i.e. slipping
-  # a whole vblank) falls with the view - 36 m 33.5%, 32 m 27.2%, 28 m 20.5% - so the next question is which of the two
-  # rich-image settings owns that tail. Only one variable changes per run, against the wide baseline (36/60/42, shadows
-  # on, 10/10, 33.5% over 40 ms); every run keeps x_framehist so p50/p90/p99 and the over-40 share are comparable.
-  #   shadows: the preset table claims 0.37 ms at the wide view, which is a *mean* - the histogram above says the tail,
-  #   not the mean, is what separates a smooth 25 from a jittery one, and shadows were never isolated on it.
-  #   population: 10/10 costs 2.9 ms in the preset table (balanced vs performance), also never isolated at 36 m.
-  @{ n='wide-noshadow'; b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0' },
-  @{ n='wide-peds5';     b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=5;traffic=5;x_framehist=1;w3d_bb=0' },
-  @{ n='wide-h34';       b='b201-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=34;detail=59;drive_distance=40;shadows=1;peds=10;traffic=10;x_framehist=1;w3d_bb=0' }
+  # Stage 12 - the OLD LANE FIRST: it is the lane furthest from 25 fps and it has a concrete cause in our own code.
+  # The compact profile clamps the world vertex cache to 512 KB, so the Old lane re-converted static and lit geometry
+  # every frame - its own profile logged static 4.3 ms + lit 8.75 ms per frame against 1.3 + 0.6 ms on the New lane,
+  # which runs the identical code with the default 1792 KB cache (the clamp, not memory, was the difference: the Old
+  # launch leaves ~2.1 MB of heap untouched). b204 sets lit_cache_kb, the budget both conversion caches draw from (it was omitted on this profile, so it was 0 and nothing could cache).
+  # These two runs repeat the recorded Old baselines exactly - hist-old-18 (draw 18, detail 45, mipmaps on, 10/10,
+  # p50 49 ms = 20.0 per second) and old-min10 (draw 10, detail 30, peds 0, p50 41 ms) - with only the cache changed.
+  @{ n='old-lit18'; b='b204-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;mipmaps=1;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0'; build='build-b204-old-route.sh'; needs='ps2rc-sa-b204-old-profile-emulator-only.cxi' },
+  @{ n='old-lit10'; b='b204-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=10;detail=30;drive_distance=30;mipmaps=0;shadows=0;peds=0;traffic=0;x_framehist=1;w3d_bb=0'; build='build-b204-old-route.sh'; needs='ps2rc-sa-b204-old-profile-emulator-only.cxi' },
+  # Stage 11 - the New lane tail, now on b203 so the histogram exists. b201-profile predates x_framehist, which is why
+  # the first wide-noshadow run has a route-window mean (40.38 ms) but no p50/p90/over-40. One variable per run against
+  # a same-build control, because the tail is what decides whether 25 fps is smooth (wide was 33.5% of frames over 40 ms).
+  @{ n='wide-base-h';     b='b204-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=10;traffic=10;x_framehist=1;w3d_bb=0'; build='build-b204-profile.sh'; needs='ps2rc-sa-b204-profile-emulator-only.cxi' },
+  @{ n='wide-noshadow-h'; b='b204-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0'; build='build-b204-profile.sh'; needs='ps2rc-sa-b204-profile-emulator-only.cxi' },
+  @{ n='wide-peds5-h';    b='b204-profile'; o=$false; d=720; cfg='x_shots=0;draw_distance=36;detail=60;drive_distance=42;shadows=1;peds=5;traffic=5;x_framehist=1;w3d_bb=0'; build='build-b204-profile.sh'; needs='ps2rc-sa-b204-profile-emulator-only.cxi' },
+  # Stage 13 - spend the Old lane's new headroom. b204 freed 9.5 ms, so the Old image can grow again; these two runs
+  # raise one thing each from the Old baseline (draw 18 / detail 45 / mipmaps on / shadows off / peds 10 traffic 10).
+  @{ n='old-h22'; b='b204-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=22;detail=45;drive_distance=30;mipmaps=1;shadows=0;peds=10;traffic=10;x_framehist=1;w3d_bb=0'; build='build-b204-old-route.sh'; needs='ps2rc-sa-b204-old-profile-emulator-only.cxi' },
+  @{ n='old-p14'; b='b204-old-profile'; o=$true;  d=720; cfg='x_shots=0;draw_distance=18;detail=45;drive_distance=30;mipmaps=1;shadows=0;peds=14;traffic=14;x_framehist=1;w3d_bb=0'; build='build-b204-old-route.sh'; needs='ps2rc-sa-b204-old-profile-emulator-only.cxi' }
 )
 
 function Summarize($name, $log) {
