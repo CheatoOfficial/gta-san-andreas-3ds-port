@@ -105,7 +105,7 @@ while (-not (Test-Path $stopFile) -and (Get-Date) -lt $deadline) {
     if ($pending.Count -eq 0) {
         # plan measured: keep re-checking the best known configuration so a regression cannot pass unseen
         $stamp = Get-Date -Format 'MMdd-HHmm'
-        $pending = @(@{ n = ('regress-' + $stamp); b='b198-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=performance;w3d_bb=0' })
+        $pending = @(@{ n = ('regress-' + $stamp); b='b201-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=performance;w3d_bb=0' })
     }
     $r = $pending[0]
     # On-demand build for a lane whose artifact does not exist yet (the Old-lane exheader is a different file). This
