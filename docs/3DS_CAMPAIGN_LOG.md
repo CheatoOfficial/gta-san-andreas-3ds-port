@@ -86,3 +86,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 13:41 [13:40:54] DONE regress-1212-1333 | route-window mean 38.57 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=30 detail=55 drive=30 shadows=off peds=0 traffic=0 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 14:33 [14:31:57] DONE wide-noshadow | route-window mean 40.38 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=36 detail=60 drive=42 shadows=off peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61728 linear_KiB=23552
 - 2026-12-12 14:45 [14:44:42] build ok: ps2rc-sa-b203-profile-emulator-only.cxi
+- 2026-12-12 14:57 [14:57:13] FAIL old-cache18: no session.log after the run
