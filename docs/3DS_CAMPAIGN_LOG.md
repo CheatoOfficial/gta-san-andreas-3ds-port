@@ -98,3 +98,4 @@ digest. Analysis, verdicts and preset changes stay in the documents they belong 
 - 2026-12-12 16:04 [16:03:05] DONE wide-peds5-h | route-window mean 39.86 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=36 detail=60 drive=42 shadows=on peds=5 traffic=5 | 3DS resources: old_profile=1 new_hardware=1 heap_KiB=61724 linear_KiB=23552
 - 2026-12-12 16:18 [16:17:47] DONE old-h22 | route-window mean 40.01 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=22 detail=45 drive=30 shadows=off peds=10 traffic=10 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44316 linear_KiB=8192
 - 2026-12-12 16:26 [16:26:17] DONE old-p14 | route-window mean 43.56 ms over 25 windows | texfail 0 | omissions 0 | 2d-dropped 0 | cfg draw=18 detail=45 drive=30 shadows=off peds=14 traffic=14 | 3DS resources: old_profile=1 new_hardware=0 heap_KiB=44316 linear_KiB=8192
+- 2026-12-12 16:34 [16:32:53] FAIL regress-1212-1627: no session.log after the run
