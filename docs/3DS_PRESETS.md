@@ -411,3 +411,16 @@ So at the wide optimum the only lever left is the population, and it is flat unt
 inside the budget, the default 25/25 costs 6.8 ms and drops to ~21 presents/s. Everything the shipped defaults are
 ashamed of - texture resolution, shadows, mipmaps, the drive cut - is free, and everything that actually costs is the
 draw distance and the crowd. That is the whole tuning surface of this port in one table.
+
+### Dead end recorded: `camera_reuse` does not touch `camera_show` (2026-12-12)
+
+The profile ranks `camera_show` (0x39B5B0) at 6.57 ms per iteration, second only to `render_scene`, so the obvious
+hypothesis was that it repeats the camera wall check. It does not: raising `camera_reuse` from its 25 cm default to
+100 cm, 300 cm and 600 cm measured **40.24 ms in all three** against a 40.43 ms control, and the sampled `camera_show`
+self time stayed at ~45 ms per report in every run. The knob costs nothing and buys nothing, so it stays at 25 cm; do not
+retry this. Whatever `camera_show` spends its time on, it is not the rebuild threshold.
+
+The remaining top costs are all guest code - `render_scene` 6.8, `camera_show` 6.57, `entity_render` 3.66,
+`render_list_build` 2.78 - while the port's own share is small: mesh conversion 1.7 ms and submit 5.8 ms (3.1 of it
+world draw calls). That is the honest shape of the budget: clearing the 2-vblank boundary would need work taken out of
+translated game code, not out of the renderer, and no configuration lever found so far does that.

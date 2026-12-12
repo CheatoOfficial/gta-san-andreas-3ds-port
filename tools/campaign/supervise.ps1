@@ -15,9 +15,13 @@ while (-not (Test-Path $stopFile)) {
                Where-Object { $_.CommandLine -match 'watch-24-7\.ps1' -and $_.CommandLine -notmatch 'LarpVodka' })
     if ($alive.Count -eq 0) {
         Write-Output ("[" + (Get-Date -Format 'HH:mm:ss') + "] watchdog absent - starting it")
+        # Keep the watchdog's own output: a supervisor-started watchdog used to have no log at all, so a crash left
+        # nothing to read. The pair of files is rotated on each start.
+        $out = Join-Path $root '3ds-work\watchdog.out.log'
+        $err = Join-Path $root '3ds-work\watchdog.err.log'
         Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @(
             '-NoProfile','-ExecutionPolicy','Bypass','-File','tools/campaign/watch-24-7.ps1','-Hours','24'
-        ) -WorkingDirectory $root | Out-Null
+        ) -WorkingDirectory $root -RedirectStandardOutput $out -RedirectStandardError $err | Out-Null
         Start-Sleep -Seconds 20
     }
     Start-Sleep -Seconds 40
