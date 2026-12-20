@@ -74,13 +74,14 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 15 - validate b206 (x_preset=auto): the cfg template now asks for auto, so one CIA picks its row by machine.
-  # old-auto: the Old lane must resolve to compact (draw 22 / detail 45 / drive 30 / shadows off / peds 10) and hold ~40 ms.
-  # wide-auto: the New lane must resolve to wide (draw 36 / detail 60 / drive 42 / shadows on) and stay near 40.46 / 33.5%.
-  # b205's New run hung at boot (sound driver init, no further output); if wide-auto is clean the hang was a flake, if
-  # it hangs again the b205/b206 change is the suspect and x_preset=auto needs a bisect against b204.
-  @{ n='old-auto';  b='b206-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b206-old-route.sh'; needs='ps2rc-sa-b206-old-profile-emulator-only.cxi' },
-  @{ n='wide-auto'; b='b206-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b206-profile.sh'; needs='ps2rc-sa-b206-profile-emulator-only.cxi' }
+  # Stage 16 - b207: x_preset=auto now keys on New hardware (hle_3ds_extra_controls), not the profile's compact
+  # flag - the emulator's New lane runs the mid profile, which is compact=1, so b206's auto wrongly chose compact
+  # there. Also compact draw 22 -> 20 (22 peaked at 1852/2048 KiB textures and logged 7 failed allocations on one
+  # Old run), and the cheat keyboard from RESA-3DS (hle_cheats.c).
+  # old-auto2 must resolve to compact (draw 20, shadows off, peds 10) with zero texture failures; wide-auto2 must
+  # resolve to wide (draw 36 detail 60 drive 42 shadows on) and must not hang at boot as b205 once did.
+  @{ n='old-auto2';  b='b207-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b207-old-route.sh'; needs='ps2rc-sa-b207-old-profile-emulator-only.cxi' },
+  @{ n='wide-auto2'; b='b207-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b207-profile.sh'; needs='ps2rc-sa-b207-profile-emulator-only.cxi' }
 )
 
 function Summarize($name, $log) {

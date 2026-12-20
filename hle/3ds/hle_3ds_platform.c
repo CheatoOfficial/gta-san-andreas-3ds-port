@@ -371,10 +371,23 @@ int hle_plat_shot(const char *tag, char *why, unsigned why_size)
     return -1;
 }
 
+void hle_cheats_request(void) __attribute__((weak));   /* hle/3ds/hle_cheats.c */
 uint16_t hle_plat_pad_read(uint8_t sticks[4])
 {
     hidScanInput();
     u32 keys = hidKeysHeld();
+    /* Cheat keyboard (hle_cheats.c): L + R + ZL + ZR opens the 3DS software keyboard; the chord itself is swallowed
+       so the game never sees those four buttons pressed together. */
+    {
+        static int chord_prev;
+        const int chord = (keys & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) == (KEY_L | KEY_R | KEY_ZL | KEY_ZR);
+        if (chord && !chord_prev && hle_cheats_request) hle_cheats_request();
+        chord_prev = chord;
+        if (chord) {
+            sticks[0] = sticks[1] = sticks[2] = sticks[3] = 128;
+            return 0;
+        }
+    }
     circlePosition circle = {0, 0}, cstick = {0, 0};
     hidCircleRead(&circle);
     if (!hle_3ds_extra_controls) {

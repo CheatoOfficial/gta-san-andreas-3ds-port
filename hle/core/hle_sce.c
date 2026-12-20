@@ -350,6 +350,7 @@ HLE_SCE(_sceCdSetTimeout) { RET(0); }                                     /* _sc
 static uint32_t pad_buttons = 0xFFFF;                         /* active low */
 uint16_t hle_dev_pad(uint8_t sticks[4]) __attribute__((weak));   /* optional developer test aid (weak) */
 uint16_t hle_trainer_pad(uint16_t real, uint8_t sticks[4]) __attribute__((weak));   /* hle/3ds/hle_trainer.c */
+void hle_cheats_tick(R5900Ctx *c) __attribute__((weak));          /* hle/3ds/hle_cheats.c: the cheat keyboard */
 void hle_dev_pad_observe(uint16_t buttons, const uint8_t sticks[4]) __attribute__((weak));
 HLE_SCE(scePadInit) { hle_trace_call("scePadInit", HLE_ADDR(scePadInit), c); RET(1); }
 HLE_SCE(scePadInit2) { RET(1); }                                     /* scePadInit2 */
@@ -359,6 +360,7 @@ HLE_SCE(scePadPortClose) { RET(1); }                                     /* sceP
 HLE_SCE(scePadGetState) { RET(ARG(0) == 0 && ARG(1) == 0 ? 6 : 0); }    /* scePadGetState: 6 = stable / 0 = disconnected */
 HLE_SCE(scePadRead)                                                 /* scePadRead(port, slot, rdata) */
 {
+    if (hle_cheats_tick) hle_cheats_tick(c);                          /* the cheat keyboard, on a chord (once per frame) */
     uint8_t d[32];
     memset(d, 0, sizeof d);
     if (ARG(0) != 0 || ARG(1) != 0) { RET(0); return; }

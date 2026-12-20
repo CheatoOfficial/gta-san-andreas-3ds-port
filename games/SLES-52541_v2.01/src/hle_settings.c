@@ -151,9 +151,9 @@ static const PresetKey preset_wide[] = {
    the lane now locks 25.00 presents/s, which pays for a wider view. Measured on the deterministic route window, peds
    10/10, shadows off, mipmaps on: 18 m = 40.00 ms (14.3% of frames over 40 ms), 22 m = 40.01 (18.5%), 26 m = 39.09 but
    the first texture-allocation failures appear, 30 m = 40.61 with 1270 failures (the compact profile's texture budget
-   is 2 MiB). 22 m is the widest view with no texture failures at a locked 25. See docs/3DS_PERFORMANCE.md. */
+   is 2 MiB). At 22 m the Old texture cache peaked at 1852 of 2048 KiB and one run logged 7 failed allocations, so the preset steps back to 20 m for headroom. See docs/3DS_PERFORMANCE.md. */
 static const PresetKey preset_compact[] = {
-    {"draw_distance", "22"}, {"detail", "45"}, {"drive_distance", "30"},
+    {"draw_distance", "20"}, {"detail", "45"}, {"drive_distance", "30"},
     {"shadows", "0"}, {"peds", "10"}, {"traffic", "10"}, {NULL, NULL}
 };
 
@@ -163,11 +163,13 @@ int hle_preset_apply(void)
     const PresetKey *table;
     if (!wanted || !*wanted) return 0;
 #ifdef HLE_3DS
-    /* "auto": one CIA ships correct defaults for both console families. The compact profile IS the Old 3DS, and the two
-       lanes want different rows - the Old lane holds 25 fps at compact (draw 22) but not at the wide view, the New lane
-       wants wide (draw 36). The shipped cfg template asks for auto, so a fresh install lands on the right row without
-       editing anything; naming a preset (or deleting the x_preset line entirely) still overrides this. */
-    if (!strcmp(wanted, "auto")) wanted = hle_3ds_active_profile->compact ? "compact" : "wide";
+    /* "auto": one CIA ships correct defaults for both console families. The two lanes want different rows - the Old
+       3DS holds 25 fps at compact (draw 20) but not at the wide view, a New 3DS wants wide (draw 36). Discriminate
+       on the hardware, not on the profile's compact flag: the mid profile (a New 3DS with a smaller linear heap) is
+       also marked compact. hle_3ds_extra_controls is exactly "this is New hardware" (hle_3ds_profile_select). The
+       shipped cfg template asks for auto, so a fresh install lands on the right row without editing anything;
+       naming a preset (or deleting the x_preset line entirely) still overrides this. */
+    if (!strcmp(wanted, "auto")) wanted = hle_3ds_extra_controls ? "wide" : "compact";
 #endif
     if (!strcmp(wanted, "performance")) table = preset_performance;
     else if (!strcmp(wanted, "balanced")) table = preset_balanced;
