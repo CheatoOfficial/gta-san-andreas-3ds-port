@@ -18,6 +18,7 @@
 #include "hle_3ds_cpp.h"
 #include "hle_3ds_profile.h"
 #include "hle_3ds_clock.h"
+#include "sa_touch.h"
 
 _Static_assert(SYSCLOCK_ARM11 == HLE_3DS_CLOCK_HZ, "ARM11 clock conversion frequency mismatch");
 
@@ -372,6 +373,15 @@ int hle_plat_shot(const char *tag, char *why, unsigned why_size)
 }
 
 void hle_cheats_request(void) __attribute__((weak));   /* hle/3ds/hle_cheats.c */
+/* Touch controls (hle/3ds/sa_touch.c, from RESA-3DS): tap the bottom screen to reveal the L3 / R3 buttons and the
+   camera pad; the camera pad drags the right stick. */
+static uint16_t apply_touch_controls(u32 keys, uint16_t pad, uint8_t sticks[4])
+{
+    touchPosition touch = {0};
+    const int held = (keys & KEY_TOUCH) != 0;
+    if (held) hidTouchRead(&touch);
+    return (uint16_t)(pad | sa_touch_update(held, touch.px, touch.py, osGetTime(), sticks));
+}
 uint16_t hle_plat_pad_read(uint8_t sticks[4])
 {
     hidScanInput();
@@ -394,8 +404,8 @@ uint16_t hle_plat_pad_read(uint8_t sticks[4])
         uint32_t cpp_keys;
         int16_t cpp_x, cpp_y;
         if (hle_3ds_cpp_read(&cpp_keys, &cpp_x, &cpp_y))
-            return hle_3ds_pad_map_cpp(keys | cpp_keys, circle.dx, circle.dy, cpp_x, cpp_y, sticks);
-        return hle_3ds_pad_map_old(keys, circle.dx, circle.dy, sticks);
+            return apply_touch_controls(keys, hle_3ds_pad_map_cpp(keys | cpp_keys, circle.dx, circle.dy, cpp_x, cpp_y, sticks), sticks);
+        return apply_touch_controls(keys, hle_3ds_pad_map_old(keys, circle.dx, circle.dy, sticks), sticks);
     }
     irrstCstickRead(&cstick);
     /* The C-stick is the PS2 right stick (the camera). Hardware play found its vertical axis inverted, so
@@ -403,7 +413,7 @@ uint16_t hle_plat_pad_read(uint8_t sticks[4])
     if (hle_x_opt("cstick_invert_y", 1)) cstick.dy = (s16)-cstick.dy;
     if (hle_x_opt("cstick_invert_x", 0)) cstick.dx = (s16)-cstick.dx;
     hle_3ds_pad_map_sticks(circle.dx, circle.dy, cstick.dx, cstick.dy, sticks);
-    return hle_3ds_pad_map_buttons(keys);
+    return apply_touch_controls(keys, hle_3ds_pad_map_buttons(keys), sticks);
 }
 
 void hle_plat_backtrace(void) {}

@@ -19,6 +19,8 @@
 #include "hle_hud.h"
 #include "w3d_citro3d_backend.h"
 #include "vshader_shbin.h"
+#include "sa_touch.h"
+#include "sa_touch_art.h"
 #if HLE_3DS_FLAT_SHADER && HLE_3DS_GPU_LIGHT
 #error "Flat shader requires CPU lighting/skinning (HLE_3DS_GPU_LIGHT=0)"
 #endif
@@ -759,6 +761,92 @@ static void draw_overlay_batches(C3D_TexEnv *environment, unsigned screen)
     }
 }
 
+
+/* ---- touch controls overlay (ported from RESA-3DS): the three bottom-screen buttons while the touch pad is shown.
+   The art is the shared GTA control PNG, cooked per part by hle/3ds/sa_touch_art.h (RGBA8, top-left origin). */
+static C3D_Tex touch_art_tex[4];
+static int touch_art_state;                 /* 0 = not tried, 1 = ready, -1 = unavailable */
+
+static int touch_art_init(void)
+{
+    if (touch_art_state) return touch_art_state > 0;
+    touch_art_state = -1;
+    static const uint8_t morton_x[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned w = (unsigned)sa_touch_parts[i].w, h = (unsigned)sa_touch_parts[i].h;
+        unsigned pw = 8, ph = 8;
+        while (pw < w) pw <<= 1;
+        while (ph < h) ph <<= 1;
+        if (!C3D_TexInit(&touch_art_tex[i], (u16)pw, (u16)ph, GPU_RGBA8)) {
+            LOG("touch overlay: texture %u init failed\n", i);
+            return 0;
+        }
+        /* C3D_TexLoadImage only memcpys: PICA textures are tiled (8x8 Morton) and bottom-up, and the RGBA8 texel
+           bytes are written as in hle_3ds_texture.c (the compacted A,B,G,R order, little-endian). */
+        uint32_t *dst = (uint32_t *)C3D_Tex2DGetImagePtr(&touch_art_tex[i], 0, NULL);
+        if (!dst) return 0;
+        memset(dst, 0, (size_t)pw * ph * 4u);
+        const uint8_t *src = sa_touch_parts[i].rgba;
+        const unsigned tiles_x = pw >> 3;
+        for (unsigned y = 0; y < h; ++y) {
+            const uint32_t dy = ph - 1u - y;
+            const uint32_t row_tile = (dy >> 3) * tiles_x;
+            const uint32_t morton_y = (uint32_t)morton_x[dy & 7u] << 1;
+            for (unsigned x = 0; x < w; ++x) {
+                const uint8_t *c = src + ((size_t)y * w + x) * 4u;
+                const uint32_t value = (uint32_t)c[3] | (uint32_t)c[2] << 8 | (uint32_t)c[1] << 16 | (uint32_t)c[0] << 24;
+                const uint32_t index = (row_tile + (x >> 3)) * 64u + ((uint32_t)morton_x[x & 7u] | morton_y);
+                dst[index] = value;
+            }
+        }
+        C3D_TexFlush(&touch_art_tex[i]);
+        C3D_TexSetFilter(&touch_art_tex[i], GPU_NEAREST, GPU_NEAREST);
+        C3D_TexSetWrap(&touch_art_tex[i], GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    }
+    touch_art_state = 1;
+    return 1;
+}
+static void draw_touch_overlay(C3D_TexEnv *environment)
+{
+    if (!bottom_active || !sa_touch_visible()) return;
+    if (!touch_art_init()) return;
+    const unsigned base = overlay_vertex_count;
+    if (base + 24u > HLE_3DS_2D_VERTEX_CAPACITY) return;
+    static const int order[6] = {0, 1, 2, 0, 2, 3};
+    static const float quad[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    for (unsigned i = 0; i < 4; ++i) {
+        const float x0 = (float)sa_touch_parts[i].x, y0 = (float)sa_touch_parts[i].y;
+        const float w = (float)sa_touch_parts[i].w, h = (float)sa_touch_parts[i].h;
+        unsigned pw = 8, ph = 8;
+        while (pw < (unsigned)w) pw <<= 1;
+        while (ph < (unsigned)h) ph <<= 1;
+        const float u1 = w / (float)pw, v1 = h / (float)ph;
+        for (int k = 0; k < 6; ++k) {
+            const int c = order[k];
+            Hle3dsVertex *v = &overlay_vertex_buffer[base + i * 6u + (unsigned)k];
+            const float px = x0 + quad[c][0] * w, py = y0 + quad[c][1] * h;   /* bottom-screen pixels, top-down */
+            /* the bottom target matches the HUD only rotated 180 degrees (see hle_3ds_screen_position's bottom scale) */
+            v->position[0] = 320.0f - px;
+            v->position[1] = py;
+            v->position[2] = 0.5f;
+            v->position[3] = 1.0f;
+            v->color[0] = v->color[1] = v->color[2] = v->color[3] = 1.0f;
+            v->uv[0] = quad[c][0] * u1;
+            v->uv[1] = quad[c][1] * v1;   /* PICA sampling: u runs right-to-left over these tiles, v top-down */
+            v->view_z = 0.0f;
+        }
+    }
+    overlay_vertex_count = base + 24u;                     /* the frame-end cache flush covers these too */
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+    C3D_TexEnvSrc(environment, C3D_Both, GPU_TEXTURE1, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(environment, C3D_Both, GPU_MODULATE);
+    for (unsigned i = 0; i < 4; ++i) {
+        C3D_TexBind(1, &touch_art_tex[i]);
+        C3D_DirtyTexEnv(environment);
+        C3D_DrawArrays(GPU_TRIANGLES, (int)(base + i * 6u), 6);
+    }
+}
 void hle_cdasync_shutdown(void) __attribute__((weak));
 
 extern volatile int hle_3ds_suspended;          /* set by the APT hooks while the HOME Menu has the app parked */
@@ -1322,6 +1410,7 @@ void hle_3ds_gfx_present(void)
             C3D_FrameDrawOn(bottom);
             C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projection_uniform, &bottom_projection);
             draw_overlay_batches(environment, 1);
+            draw_touch_overlay(environment);
             radar_had = radar_batches ? 1u : 0u;
         }
     }

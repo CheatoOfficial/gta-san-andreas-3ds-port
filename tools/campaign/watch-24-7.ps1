@@ -74,10 +74,10 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 17 - b208: button prompts and mission titles ported from RESA-3DS (hle_controls_text.c hooks 0x2a71f0 and
-  # 0x2a7aa0, the big-text draw and width pair). The route windows must be unchanged and the runs must not crash.
-  @{ n='old-txt';  b='b208-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b208-old-route.sh'; needs='ps2rc-sa-b208-old-profile-emulator-only.cxi' },
-  @{ n='wide-txt'; b='b208-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b208-profile.sh'; needs='ps2rc-sa-b208-profile-emulator-only.cxi' }
+  # Stage 19 - b209 validation after the touch overlay geometry/labels were confirmed upright in a bottom-screen shot
+  # (touch-demo7). Normal route runs on both lanes: the touch controls are idle on the route and must not disturb it.
+  @{ n='old-touch2';  b='b209-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b209-old-route.sh'; needs='ps2rc-sa-b209-old-profile-emulator-only.cxi' },
+  @{ n='wide-touch2'; b='b209-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b209-profile.sh'; needs='ps2rc-sa-b209-profile-emulator-only.cxi' }
 )
 
 function Summarize($name, $log) {
