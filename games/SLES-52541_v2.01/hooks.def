@@ -264,6 +264,9 @@ TRACE(003001d0, stream_init, 1)
 HOOK(001fa8d0, script_command)
 /* ---- stream_channel timed for the hitch breakdown (hle_stream.c); the guest original runs unchanged */
 HOOK(002c2cd0, stream_channel)
+/* ---- HUD text: PS2 button tokens -> Nintendo 3DS labels, and the mission title font (hle/3ds/hle_controls_text.c) */
+HOOK(002a71f0, text_print_big)
+HOOK(002a7aa0, text_width_big)
 
 TRACE(003c6cb0, overlay_load, 1)
 TRACE(00240a10, main_240a10, 1)

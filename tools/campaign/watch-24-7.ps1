@@ -74,14 +74,10 @@ function Wait-NoBatch {
 
 # --- the plan (ordered best-first; evidence is never re-run) ---------------------------------------------------
 $plan = @(
-  # Stage 16 - b207: x_preset=auto now keys on New hardware (hle_3ds_extra_controls), not the profile's compact
-  # flag - the emulator's New lane runs the mid profile, which is compact=1, so b206's auto wrongly chose compact
-  # there. Also compact draw 22 -> 20 (22 peaked at 1852/2048 KiB textures and logged 7 failed allocations on one
-  # Old run), and the cheat keyboard from RESA-3DS (hle_cheats.c).
-  # old-auto2 must resolve to compact (draw 20, shadows off, peds 10) with zero texture failures; wide-auto2 must
-  # resolve to wide (draw 36 detail 60 drive 42 shadows on) and must not hang at boot as b205 once did.
-  @{ n='old-auto2';  b='b207-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b207-old-route.sh'; needs='ps2rc-sa-b207-old-profile-emulator-only.cxi' },
-  @{ n='wide-auto2'; b='b207-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b207-profile.sh'; needs='ps2rc-sa-b207-profile-emulator-only.cxi' }
+  # Stage 17 - b208: button prompts and mission titles ported from RESA-3DS (hle_controls_text.c hooks 0x2a71f0 and
+  # 0x2a7aa0, the big-text draw and width pair). The route windows must be unchanged and the runs must not crash.
+  @{ n='old-txt';  b='b208-old-profile'; o=$true;  d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b208-old-route.sh'; needs='ps2rc-sa-b208-old-profile-emulator-only.cxi' },
+  @{ n='wide-txt'; b='b208-profile'; o=$false; d=720; cfg='x_shots=0;x_preset=auto;x_framehist=1;w3d_bb=0'; build='build-b208-profile.sh'; needs='ps2rc-sa-b208-profile-emulator-only.cxi' }
 )
 
 function Summarize($name, $log) {
