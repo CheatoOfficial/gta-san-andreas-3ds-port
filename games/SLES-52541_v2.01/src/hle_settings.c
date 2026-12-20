@@ -6,6 +6,9 @@
 #include <string.h>
 #include "hle.h"
 #include "hle_cfg.h"
+#ifdef HLE_3DS
+#include "hle_3ds_profile.h"    /* x_preset=auto: the compact profile is the Old 3DS */
+#endif
 
 /* ------------------------------------------------------------------ the friendly names (player settings)
  * name     friendly key (what the shipped cfg template uses)
@@ -159,6 +162,13 @@ int hle_preset_apply(void)
     const char *wanted = hle_cfg_get("x_preset");
     const PresetKey *table;
     if (!wanted || !*wanted) return 0;
+#ifdef HLE_3DS
+    /* "auto": one CIA ships correct defaults for both console families. The compact profile IS the Old 3DS, and the two
+       lanes want different rows - the Old lane holds 25 fps at compact (draw 22) but not at the wide view, the New lane
+       wants wide (draw 36). The shipped cfg template asks for auto, so a fresh install lands on the right row without
+       editing anything; naming a preset (or deleting the x_preset line entirely) still overrides this. */
+    if (!strcmp(wanted, "auto")) wanted = hle_3ds_active_profile->compact ? "compact" : "wide";
+#endif
     if (!strcmp(wanted, "performance")) table = preset_performance;
     else if (!strcmp(wanted, "balanced")) table = preset_balanced;
     else if (!strcmp(wanted, "wide")) table = preset_wide;
