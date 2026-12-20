@@ -26,9 +26,8 @@ Both forks carry the same PS2RC License v1.2, so code can be shared with attribu
 |---|---|
 | Its whole PICA GPU backend (`hle/3ds/hle_gpu.c`, ~61 KB) for the PSP GE | This port's renderer is a different design (the Citro3D path in `engine/render/3ds/` with its own vertex conversion, caches and shaders). Porting it would mean replacing the renderer, not adding a feature. |
 | Lower-screen map / HUD / touch controls (`hle_bottom_3ds.c`, `sa_touch.c`, `sa_bottom_layout.h`) | Depends on their bottom-screen raster path and cooked touch-button art. Could be adapted to this port's overlay renderer as a separate project. |
-| Nintendo button prompts and redrawn icons (`sa_controls_3ds.c`, `sa_control_text.h`, `sa_controls_art.h`) | Needs their PICA raster hook (`hle_raster_button_art`) and the cooked icon atlas. |
+| Redrawn button icons (`sa_controls_3ds.c`, `sa_controls_art.h`) | The text replacement is ported above; drawing the actual Nintendo-logo icon atlas needs their PICA raster hook (`hle_raster_button_art`). |
 | ABXY for dancing / lowrider (`sa_lowrider.h`, `hle_mission_stall_3ds.c`) | Small input remap, but it reads the script VM state (`lowgame` locals) through a hook style particular to their generated code; adapt to this port's hook tables. |
-| Mission titles in the vehicle-name font (`hle_controls_text_3ds.c`) | Tied to their text hook pair (`0x2a71f0` / `0x2a7aa0`) and font rasters. |
 | Streaming batching / deferral / preload radius (`hle_stream_3ds.c`, `prepare_3ds_streaming.py`) | Patches the generated streaming function (4-resource batches, 2 ms yield under pressure, 60% prefetch radius). This port has its own generated-code pipeline and streaming path; would need a fresh measurement and visual gate before adopting. |
 | FX cycle budget (`hle_fx_3ds.c`, `sa_fx_cycle.h`, `sa_fx_budget.h`) | Same: generated-code patches against their FX manager, not yet evaluated here. |
 | Hardware video playback and the 18 kHz stereo radio / BGM stack (`sa_movie_3ds.c`, `sa_bgm_3ds.c`, `hle_audio_io_3ds.c`, `scripts/radio.py`) | Their own audio device layer and asset pipeline; a different subsystem from this port's NDSP audio. |
